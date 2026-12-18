@@ -1,9 +1,9 @@
 /* Dinari — الربط التلقائي مع حساب Google للمستخدم + تفعيل الجهاز. يعدّل البائع الثوابت التالية فقط */
 (function () {
   const CFG = {
-    CLIENT_ID: "PUT_YOUR_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com",
-    LICENSE_URL: "PUT_YOUR_LICENSE_WEBAPP_URL/exec",
-    CONTACT: "https://t.me/YOUR_TELEGRAM_USERNAME",
+    CLIENT_ID: "104045665192-ljbqjvam4l6td2g7rvkmo05fcfanef6e.apps.googleusercontent.com",
+    LICENSE_URL: "https://script.google.com/macros/s/AKfycbyhpTl1_c3NgqAtBnyqShG7w52m8TSOeAn6t8Rww5t59rYAkEPawHEWpjylrbEomVgeaA/exec",
+    CONTACT: "https://t.me/fmsDZ",
     SHEET_NAME: "Dinari - بياناتي"
   };
   const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
