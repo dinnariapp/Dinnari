@@ -7,7 +7,7 @@
     SHEET_NAME: "Dinari - بياناتي"
   };
   const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
-  const K = { SID: "dinari_sheet_id", ON: "dinari_cloud_on", EMAIL: "dinari_cloud_email", DIRTY: "dinari_dirty", PLAN: "dinari_plan" };
+  const K = { SID: "dinari_sheet_id", ON: "dinari_cloud_on", EMAIL: "dinari_cloud_email", DIRTY: "dinari_dirty", PLAN: "dinari_plan", LIC: "dinari_lic_ok", MSG: "dinari_lic_msg" };
   const TABS = {
     Transactions: ["ID","Date","Type","Desc","Person","SentAmt","SentCur","SentAcc","RecAmt","RecCur","RecAcc","Fee","CostDA","FXGainDA","DueDate"],
     Accounts: ["Name","Category","DefaultCur"],
@@ -104,6 +104,7 @@
   window.verifyDeviceOnServer = async function () {
     const d = await licenseCheck();
     localStorage.setItem(K.PLAN, d.plan || "LOCAL");
+    if (d.active) { localStorage.setItem(K.LIC, "1"); localStorage.removeItem(K.MSG); } else { localStorage.removeItem(K.LIC); localStorage.setItem(K.MSG, d.message || ""); }
     return d.active ? { approved: true, paymentMsg: "" } : { approved: false, paymentMsg: d.message || "الجهاز بانتظار التفعيل من البائع." };
   };
   window.postToSheet = async function () { if (localStorage.getItem(K.ON) === "1") schedulePush(); };
@@ -138,6 +139,18 @@
   }
   async function hasData(sid) { const d = await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Transactions!A2:A3`); return !!(d.values && d.values.length); }
   function disconnect() { localStorage.setItem(K.ON, "0"); token = null; tokenExp = 0; renderCard(); showToast("تم فصل الحساب — بياناتك باقية على الجهاز وفي جدولك"); }
+  let installEv = null;
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; renderCard(); });
+  window.addEventListener("appinstalled", () => { installEv = null; renderCard(); });
+  const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  function installBlock() {
+    if (standalone()) return "";
+    if (installEv) return '<button id="install-btn" class="w-full py-3 bg-emerald-600 text-white font-bold rounded-xl">⬇️ تثبيت التطبيق على هاتفي</button>';
+    const ios = /iphone|ipad/i.test(navigator.userAgent);
+    return '<div class="text-sm bg-amber-50 border border-amber-200 rounded-xl p-3 leading-7">' + (ios
+      ? "لتثبيت التطبيق: افتح الرابط في <b>Safari</b> ← زر المشاركة ← <b>إضافة إلى الشاشة الرئيسية</b>."
+      : "لتثبيت التطبيق: افتح الرابط في <b>Chrome</b> (وليس داخل تيليغرام) ← القائمة ⋮ ← <b>تثبيت التطبيق</b> أو <b>إضافة إلى الشاشة الرئيسية</b>.") + "</div>";
+  }
   function setStatus(m) { const e = $("cloud-status"); if (e) e.textContent = m; }
 
   function renderCard() {
@@ -153,24 +166,30 @@
       <div class="text-xs"><b>الحساب:</b> <span dir="ltr">${on ? (localStorage.getItem(K.EMAIL) || "") : "غير مربوط"}</span></div>
       <div class="flex gap-2"><button id="cloud-btn" class="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl">${on ? "مزامنة الآن" : "ربط حسابي في Google"}</button>
       ${on ? '<button id="cloud-off" class="px-4 py-2 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl">فصل</button>' : ""}</div>
-      <div id="cloud-status" class="text-[11px] text-slate-500"></div>`;
+      <div id="cloud-status" class="text-[11px] text-slate-500"></div>${installBlock()}`;
+    if ($("install-btn")) $("install-btn").onclick = async () => { installEv.prompt(); await installEv.userChoice; installEv = null; renderCard(); };
     $("cloud-btn").onclick = on ? () => window.syncFromSheet(true) : connect;
     if ($("cloud-off")) $("cloud-off").onclick = disconnect;
   }
 
   function gate() {
     let g = $("gate");
-    const locked = !state.deviceApproved || !!state.paymentDueMsg;
+    const locked = !placeholder(CFG.LICENSE_URL) && localStorage.getItem(K.LIC) !== "1";
+    state.paymentDueMsg = locked ? (localStorage.getItem(K.MSG) || "") : "";
     if (!locked) { if (g) g.remove(); return; }
     if (!g) { g = document.createElement("div"); g.id = "gate"; g.style.cssText = "position:fixed;inset:0;z-index:9999;background:#f8fafc;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center"; document.body.appendChild(g); }
     g.innerHTML = `<div style="max-width:380px" class="space-y-4"><div style="font-size:42px">🔒</div>
       <h2 class="font-extrabold text-xl">تفعيل التطبيق</h2>
-      <p class="text-sm text-slate-600">${state.paymentDueMsg || "هذا الجهاز بانتظار التفعيل. أرسل المعرّف التالي إلى البائع على تيليغرام ثم اضغط «تحقق»."}</p>
+      <p class="text-sm text-slate-600">${localStorage.getItem(K.MSG) || "هذا الجهاز بانتظار التفعيل. أرسل المعرّف التالي إلى البائع على تيليغرام ثم اضغط «تحقق»."}</p>
       <div dir="ltr" class="font-mono font-bold bg-white border rounded-xl p-3 select-all">${state.deviceId}</div>
       <a href="${CFG.CONTACT}" class="block text-indigo-700 font-bold text-sm">مراسلة البائع على تيليغرام</a>
       <button id="gate-btn" class="px-6 py-2 bg-indigo-600 text-white font-bold rounded-xl text-sm">تحقق</button></div>`;
-    $("gate-btn").onclick = () => approveDeviceAndSync(true);
+    $("gate-btn").onclick = recheck;
   }
-  window.addEventListener("online", flush);
-  window.addEventListener("DOMContentLoaded", () => setTimeout(() => { renderCard(); gate(); }, 0));
+  async function recheck() {
+    try { await window.verifyDeviceOnServer(); } catch (e) { if (localStorage.getItem(K.LIC) !== "1") localStorage.setItem(K.MSG, "تعذّر الاتصال بالخادم. تأكد من الإنترنت ثم اضغط «تحقق»."); }
+    gate();
+  }
+  window.addEventListener("online", () => { flush(); recheck(); });
+  window.addEventListener("DOMContentLoaded", () => setTimeout(() => { renderCard(); gate(); if (navigator.onLine) recheck(); }, 0));
 })();
