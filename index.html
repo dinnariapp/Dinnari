@@ -64,7 +64,7 @@
       </div>
     </div>
 
-    <nav class="flex-1 p-3 space-y-1">
+    <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
       <button onclick="switchTab('dashboard')" id="desk-nav-dashboard" class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-50 transition nav-active">
         <i data-lucide="layout-dashboard" class="w-4 h-4"></i><span>الرئيسية</span>
       </button>
@@ -79,8 +79,14 @@
         <span id="sidebar-rem-badge" class="mr-auto bg-amber-100 text-amber-800 text-[11px] font-extrabold px-2 py-0.5 rounded-full">0</span>
       </button>
       <button onclick="switchTab('subscriptions')" id="desk-nav-subscriptions" class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-50 transition">
-        <i data-lucide="calendar-sync" class="w-4 h-4"></i><span>الاشتراكات</span>
+        <i data-lucide="calendar-sync" class="w-4 h-4"></i><span>الاشتراكات والدخل</span>
         <span id="sidebar-subs-badge" class="mr-auto bg-sky-100 text-sky-800 text-[11px] font-extrabold px-2 py-0.5 rounded-full">0</span>
+      </button>
+      <button onclick="switchTab('audit')" id="desk-nav-audit" class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-50 transition">
+        <i data-lucide="clipboard-check" class="w-4 h-4"></i><span>الجرد السريع</span>
+      </button>
+      <button onclick="switchTab('performance')" id="desk-nav-performance" class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-50 transition">
+        <i data-lucide="bar-chart-3" class="w-4 h-4"></i><span>الأداء والتوفير</span>
       </button>
       <button onclick="switchTab('accounts')" id="desk-nav-accounts" class="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-50 transition">
         <i data-lucide="layers" class="w-4 h-4"></i><span>الحسابات والتصنيفات</span>
@@ -112,7 +118,7 @@
             <h2 id="page-title" class="text-lg sm:text-xl font-extrabold text-slate-900">الرئيسية</h2>
             <span id="header-bound-email" class="text-[11px] font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full truncate max-w-[200px]">غير مربوط بإيميل</span>
           </div>
-          <p id="sync-status-sub" class="text-[11px] text-slate-500 truncate">اضغط على أي حساب لعرض رصيده وحركاته وإضافة رصيد</p>
+          <p id="sync-status-sub" class="text-[11px] text-slate-500 truncate">اضغط على أي حساب لعرض رصيده وحركاته</p>
         </div>
       </div>
 
@@ -129,12 +135,13 @@
       </div>
     </header>
 
-    <!-- Mobile Clean Navigation Pills -->
+    <!-- Mobile Clean Navigation Strip -->
     <div class="lg:hidden bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-2 overflow-x-auto">
       <button onclick="switchTab('dashboard')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 whitespace-nowrap">الرئيسية</button>
-      <button onclick="switchTab('subscriptions')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap">الاشتراكات</button>
+      <button onclick="switchTab('performance')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">الأداء والتوفير</button>
+      <button onclick="switchTab('audit')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">الجرد السريع</button>
+      <button onclick="switchTab('subscriptions')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap">الاشتراكات والدخل</button>
       <button onclick="switchTab('reminders')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">التذكيرات</button>
-      <button onclick="switchTab('accounts')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">الحسابات</button>
       <button onclick="switchTab('settings')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap">الإعدادات والسحابة</button>
     </div>
 
@@ -155,46 +162,34 @@
       <section id="tab-dashboard" class="fade-in space-y-6">
         <div id="dash-deficit-alert" class="hidden space-y-2.5"></div>
 
+        <div id="dash-audit-alert" class="hidden bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-extrabold text-indigo-950">📋 حان موعد الجرد السريع الدوري للأرصدة</h3>
+            <p class="text-xs text-indigo-700">قارن الرصيد الفعلي الموجود لديك الآن بالرصيد المسجل في النظام لتسوية أي فروقات.</p>
+          </div>
+          <button onclick="switchTab('audit')" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shrink-0 transition">بدء الجرد السريع ←</button>
+        </div>
+
         <div id="dash-reminders-alert" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-              <i data-lucide="bell-ring" class="w-5 h-5"></i>
-            </div>
-            <div>
-              <h3 id="dash-rem-title" class="text-sm font-extrabold text-amber-900">تذكيرات مستحقة أو نشطة</h3>
-              <p class="text-xs text-amber-700">تذكير بمواعيد السداد عبر التنبيهات وواتساب.</p>
-            </div>
+            <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0"><i data-lucide="bell-ring" class="w-5 h-5"></i></div>
+            <div><h3 id="dash-rem-title" class="text-sm font-extrabold text-amber-900">تذكيرات مستحقة</h3><p class="text-xs text-amber-700">تذكير بمواعيد السداد.</p></div>
           </div>
           <button onclick="switchTab('reminders')" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shrink-0 transition">إدارة التذكيرات ←</button>
         </div>
 
         <div id="dash-subs-alert" class="hidden bg-sky-50 border border-sky-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
-              <i data-lucide="calendar-sync" class="w-5 h-5"></i>
-            </div>
-            <div>
-              <h3 class="text-sm font-extrabold text-sky-900">تنبيهات الاشتراكات والالتزامات</h3>
-              <p id="dash-subs-alert-text" class="text-xs text-sky-700"></p>
-            </div>
+            <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0"><i data-lucide="calendar-sync" class="w-5 h-5"></i></div>
+            <div><h3 class="text-sm font-extrabold text-sky-900">تنبيهات الاشتراكات والرواتب الدورية</h3><p id="dash-subs-alert-text" class="text-xs text-sky-700"></p></div>
           </div>
-          <button onclick="switchTab('subscriptions')" class="px-4 py-2 bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold rounded-xl shrink-0 transition">مراجعة الاشتراكات ←</button>
+          <button onclick="switchTab('subscriptions')" class="px-4 py-2 bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold rounded-xl shrink-0 transition">المراجعة والتأكيد ←</button>
         </div>
 
-        <!-- Liquidity Grid (ui.js replaces with #dyn-liq) -->
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <button type="button" onclick="openLiquidityBreakdown('DA')" class="text-right bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-            <div class="text-xs font-bold text-emerald-700 mb-2">السيولة (DA)</div>
-            <div id="dash-liq-da" class="text-2xl font-black tabular-nums">0.00 DA</div>
-          </button>
-          <button type="button" onclick="openLiquidityBreakdown('EUR')" class="text-right bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-            <div class="text-xs font-bold text-indigo-700 mb-2">السيولة (EUR)</div>
-            <div id="dash-liq-eur" class="text-2xl font-black tabular-nums">0.00 EUR</div>
-          </button>
-          <button type="button" onclick="openLiquidityBreakdown('USD')" class="text-right bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-            <div class="text-xs font-bold text-sky-700 mb-2">السيولة (USD)</div>
-            <div id="dash-liq-usd" class="text-2xl font-black tabular-nums">0.00 USD</div>
-          </button>
+          <button type="button" onclick="openLiquidityBreakdown('DA')" class="text-right bg-white rounded-2xl p-5 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-emerald-700 mb-2">السيولة (DA)</div><div id="dash-liq-da" class="text-2xl font-black tabular-nums">0.00 DA</div></button>
+          <button type="button" onclick="openLiquidityBreakdown('EUR')" class="text-right bg-white rounded-2xl p-5 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-indigo-700 mb-2">السيولة (EUR)</div><div id="dash-liq-eur" class="text-2xl font-black tabular-nums">0.00 EUR</div></button>
+          <button type="button" onclick="openLiquidityBreakdown('USD')" class="text-right bg-white rounded-2xl p-5 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-sky-700 mb-2">السيولة (USD)</div><div id="dash-liq-usd" class="text-2xl font-black tabular-nums">0.00 USD</div></button>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -206,10 +201,10 @@
             <div class="text-xs font-bold text-rose-700">ديون علينا (التزامات)</div>
             <div id="dash-pay-summary" class="text-base font-black text-rose-700 mt-1 tabular-nums">0.00 DA</div>
           </button>
-          <div class="bg-white rounded-2xl p-4 border border-amber-200 shadow-sm">
+          <button type="button" onclick="switchTab('performance')" class="text-right bg-white rounded-2xl p-4 border border-amber-200 shadow-sm hover:border-amber-400 transition">
             <div class="text-xs font-bold text-amber-800">المصاريف الشهرية المدفوعة</div>
             <div id="dash-month-exp" class="text-base font-black text-slate-900 mt-1 tabular-nums">0.00 <span class="text-xs font-bold">دج</span></div>
-          </div>
+          </button>
           <button type="button" onclick="switchTab('subscriptions')" class="text-right bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:border-indigo-300 transition">
             <div class="text-xs font-bold text-slate-600">التزام مجدول بانتظار الدفع</div>
             <div id="dash-month-accrual" class="text-base font-black text-amber-700 mt-1 tabular-nums">0.00 <span class="text-xs font-bold">دج</span></div>
@@ -219,24 +214,13 @@
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div class="lg:col-span-7 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
             <div class="flex items-center justify-between gap-2">
-              <h3 class="text-base font-extrabold text-slate-800 flex items-center gap-2">
-                <i data-lucide="trending-up" class="w-5 h-5 text-indigo-600"></i>
-                تكلفة البضاعة وفروق الصرف
-              </h3>
+              <h3 class="text-base font-extrabold text-slate-800 flex items-center gap-2"><i data-lucide="trending-up" class="w-5 h-5 text-indigo-600"></i>تكلفة البضاعة وفروق الصرف</h3>
               <span id="dash-fx-rate-badge" class="text-[11px] font-bold bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full tabular-nums">سعر الصرف</span>
             </div>
-
             <div class="grid grid-cols-2 gap-3">
-              <div class="p-4 rounded-xl bg-slate-50 border border-slate-100">
-                <div class="text-xs text-slate-500 font-bold">صافي فرق الصرف</div>
-                <div id="dash-fx-gain" class="text-xl font-black mt-1 tabular-nums text-slate-900">0.00 <span class="text-xs font-bold">دج</span></div>
-              </div>
-              <div class="p-4 rounded-xl bg-slate-50 border border-slate-100">
-                <div class="text-xs text-slate-500 font-bold">تكلفة المنتجات / التجارة المتبقية</div>
-                <div id="dash-trade-cost" class="text-xl font-black mt-1 tabular-nums text-indigo-700">0.00 <span class="text-xs font-bold">دج</span></div>
-              </div>
+              <div class="p-4 rounded-xl bg-slate-50 border border-slate-100"><div class="text-xs text-slate-500 font-bold">صافي فرق الصرف</div><div id="dash-fx-gain" class="text-xl font-black mt-1 tabular-nums text-slate-900">0.00 <span class="text-xs font-bold">دج</span></div></div>
+              <div class="p-4 rounded-xl bg-slate-50 border border-slate-100"><div class="text-xs text-slate-500 font-bold">تكلفة المنتجات / التجارة المتبقية</div><div id="dash-trade-cost" class="text-xl font-black mt-1 tabular-nums text-indigo-700">0.00 <span class="text-xs font-bold">دج</span></div></div>
             </div>
-
             <div id="dash-fx-log" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
           </div>
 
@@ -245,9 +229,10 @@
               <h3 class="text-base font-extrabold text-slate-800 mb-3">أرصدة الحسابات (اضغط للتفاصيل)</h3>
               <div id="dash-accounts-mini" class="grid grid-cols-2 gap-2.5 max-h-64 overflow-y-auto"></div>
             </div>
-            <button onclick="openModal()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 transition active:scale-95">
-              <i data-lucide="plus-circle" class="w-4 h-4"></i><span>إضافة معاملة جديدة</span>
-            </button>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="openModal()" class="py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm text-xs transition active:scale-95">+ معاملة جديدة</button>
+              <button onclick="switchTab('audit')" class="py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs transition">📋 الجرد السريع</button>
+            </div>
           </div>
         </div>
       </section>
@@ -269,12 +254,10 @@
             <option value="دخل">دخل</option>
             <option value="شراء عملة-تجارة">شراء عملة-تجارة</option>
             <option value="تسوية">تسوية</option>
-            <option value="__ACCRUAL__">التزامات مجدولة بانتظار الدفع</option>
+            <option value="__ACCRUAL__">قيود مجدولة بانتظار التأكيد</option>
           </select>
         </div>
-
         <div id="tx-mobile-cards" class="md:hidden space-y-3"></div>
-
         <div class="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="overflow-x-auto">
             <table class="w-full text-sm text-right">
@@ -293,22 +276,16 @@
             </table>
           </div>
         </div>
-
         <div id="tx-empty" class="hidden py-12 text-center text-slate-400 bg-white rounded-2xl border border-slate-200">
-          <i data-lucide="inbox" class="w-10 h-10 mx-auto mb-2 opacity-50"></i>
-          <p class="font-bold">لا توجد معاملات مطابقة</p>
+          <i data-lucide="inbox" class="w-10 h-10 mx-auto mb-2 opacity-50"></i><p class="font-bold">لا توجد معاملات مطابقة</p>
         </div>
       </section>
 
       <!-- TAB 3: PEOPLE & DEBTS -->
       <section id="tab-people" class="hidden fade-in space-y-5">
         <div id="debts-accounts-breakdown" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-          <h3 class="text-base font-extrabold text-slate-900 mb-3 flex items-center gap-2">
-            <i data-lucide="user-plus" class="w-4 h-4 text-indigo-600"></i>
-            إضافة / تحديث بيانات شخص (للتواصل عبر واتساب)
-          </h3>
+          <h3 class="text-base font-extrabold text-slate-900 mb-3 flex items-center gap-2"><i data-lucide="user-plus" class="w-4 h-4 text-indigo-600"></i>إضافة / تحديث بيانات شخص</h3>
           <form onsubmit="savePersonContact(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <input type="text" id="p-name" list="people-datalist" required placeholder="اسم الشخص أو الجهة" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
             <input type="email" id="p-email" placeholder="البريد الإلكتروني (اختياري)" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
@@ -316,35 +293,32 @@
             <button type="submit" class="py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition">حفظ الشخص</button>
           </form>
         </div>
-
         <div id="people-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
       </section>
 
       <!-- TAB 4: REMINDERS -->
       <section id="tab-reminders" class="hidden fade-in space-y-4">
         <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 class="text-base font-extrabold text-slate-900">جدول التذكيرات ومواعيد السداد</h3>
-            <p class="text-xs text-slate-500">ديونك وأماناتك. يذكّرك التطبيق بما عليك، ويجهّز لك رسالة جاهزة لمن عنده لك مال.</p>
-          </div>
+          <div><h3 class="text-base font-extrabold text-slate-900">جدول التذكيرات ومواعيد السداد</h3><p class="text-xs text-slate-500">ديونك وأماناتك. يذكّرك التطبيق بما عليك، ويجهّز لك رسالة جاهزة لمن عنده لك مال.</p></div>
           <span id="rem-active-count" class="text-xs font-extrabold bg-amber-50 text-amber-700 px-3 py-1 rounded-full self-start sm:self-auto">0 نشط</span>
         </div>
         <div id="reminders-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
       </section>
 
-      <!-- TAB 5: SUBSCRIPTIONS -->
+      <!-- TAB 5: SUBSCRIPTIONS & PERIODIC INCOME -->
       <section id="tab-subscriptions" class="hidden fade-in space-y-5">
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div>
-            <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
-              <i data-lucide="calendar-sync" class="w-5 h-5 text-indigo-600"></i>
-              إضافة اشتراك أو التزام دوري
-            </h3>
-            <p class="text-xs text-slate-500 mt-0.5">اختر لكل اشتراك طريقة المعالجة المناسبة: تنبيه فقط عند الحلول، أو قيد التزام مجدول بانتظار الدفع.</p>
+            <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="calendar-sync" class="w-5 h-5 text-indigo-600"></i>إضافة اشتراك أو راتب / دخل دوري</h3>
+            <p class="text-xs text-slate-500 mt-0.5">حدد نوع البند (مصروف دوري أو دخل/راتب دوري) وطريقة المعالجة المستقلة عند حلول الموعد.</p>
           </div>
           <form id="sub-form" onsubmit="handleSubscriptionSubmit(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <input type="hidden" id="sub-edit-id" value="" />
-            <input type="text" id="sub-name" required placeholder="اسم الاشتراك (مثلاً: إيجار المحل)" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
+            <select id="sub-kind" onchange="toggleSubKindFields()" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl font-extrabold">
+              <option value="expense">🧾 مصروف / التزام دوري</option>
+              <option value="income">💰 دخل / راتب دوري</option>
+            </select>
+            <input type="text" id="sub-name" required placeholder="اسم الاشتراك أو الدخل" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
             <div class="flex gap-2">
               <input type="number" step="0.01" id="sub-amount" required placeholder="المبلغ" class="flex-1 px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl tabular-nums">
               <select id="sub-cur" class="w-24 px-2 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></select>
@@ -356,40 +330,118 @@
               <option value="yearly">سنوي</option>
               <option value="custom">مخصص (عدد أيام)</option>
             </select>
+
             <input type="date" id="sub-due" required class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
-
-            <div id="sub-custom-days-wrap" class="hidden">
-              <input type="number" min="1" id="sub-custom-days" value="30" placeholder="عدد الأيام" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
-            </div>
-
-            <select id="sub-mode" class="sm:col-span-2 px-3 py-2 text-sm bg-indigo-50/70 border border-indigo-200 rounded-xl font-bold text-indigo-900">
-              <option value="manual_confirm">1) تنبيه عند الموعد (لا يُخصم مصروف حتى تضغط تأكيد الدفع)</option>
-              <option value="auto_accrual">2) تسجيل تلقائي كالتزام مجدول بانتظار الدفع الفعلي</option>
-            </select>
-
-            <select id="sub-pay-acc" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl" title="الحساب المخطط للدفع منه"></select>
-            <select id="sub-exp-acc" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl" title="حساب المصروف"></select>
-            <input type="text" id="sub-provider" placeholder="الجهة / المزوّد (اختياري)" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
-            <button type="submit" class="sm:col-span-2 lg:col-span-1 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition">حفظ الاشتراك</button>
+            <div id="sub-custom-days-wrap" class="hidden"><input type="number" min="1" id="sub-custom-days" value="30" placeholder="عدد الأيام" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></div>
+            <select id="sub-mode" class="sm:col-span-2 px-3 py-2 text-sm bg-indigo-50/70 border border-indigo-200 rounded-xl font-bold text-indigo-900"></select>
+            <select id="sub-pay-acc" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></select>
+            <select id="sub-exp-acc" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></select>
+            <input type="text" id="sub-provider" placeholder="الجهة / الشركة (اختياري)" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
+            <button type="submit" class="sm:col-span-2 lg:col-span-1 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition">حفظ</button>
           </form>
         </div>
         <div id="subscriptions-panel-host"></div>
       </section>
 
-      <!-- TAB 6: ACCOUNTS & CATEGORIES (مستقل تماماً) -->
+      <!-- TAB 6: QUICK AUDIT / RECONCILIATION -->
+      <section id="tab-audit" class="hidden fade-in space-y-5">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">📋 الجرد السريع وتسوية الأرصدة</h3>
+              <p class="text-xs text-slate-500 mt-0.5">أدخل الرصيد الفعلي الموجود لديك الآن، وسيحسب التطبيق الفرق ويسوّيه بضغطة زر أو بتفصيله لبنود.</p>
+            </div>
+            <div class="text-xs text-slate-500">آخر جرد: <strong id="audit-last-label" class="text-slate-800">—</strong></div>
+          </div>
+
+          <form onsubmit="MaliAuditUI.saveSettings(event)" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+            <label class="sm:col-span-4 flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+              <input type="checkbox" id="audit-rem-enabled" class="w-4 h-4 rounded">
+              <span>تفعيل التذكير الدوري بالجرد كل:</span>
+            </label>
+            <div class="sm:col-span-3 flex items-center gap-2">
+              <input type="number" min="1" id="audit-rem-days" value="14" class="w-20 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg tabular-nums">
+              <span class="text-xs text-slate-600">يوماً</span>
+            </div>
+            <div class="sm:col-span-3">
+              <input type="date" id="audit-rem-next" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg">
+            </div>
+            <button type="submit" class="sm:col-span-2 py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg">حفظ التذكير</button>
+          </form>
+        </div>
+
+        <div id="audit-rows-host" class="space-y-3"></div>
+      </section>
+
+      <!-- TAB 7: PERFORMANCE & SAVINGS -->
+      <section id="tab-performance" class="hidden fade-in space-y-5">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">📊 معدل الادخار الشهري (الشهر الحالي)</h3>
+              <p class="text-xs text-slate-500 mt-0.5">مقارنة الدخل المؤكد بالمصاريف المؤكدة (دون الأرصدة الافتتاحية أو الالتزامات غير المؤكدة).</p>
+            </div>
+            <span id="perf-rate-badge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">نسبة التوفير: 0%</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
+              <div class="text-xs font-bold text-emerald-800">إجمالي الدخل المؤكد</div>
+              <div id="perf-inc" class="text-xl font-black text-emerald-900 mt-1 tabular-nums">0.00 دج</div>
+            </div>
+            <div class="p-4 rounded-xl bg-rose-50/70 border border-rose-200">
+              <div class="text-xs font-bold text-rose-800">إجمالي المصاريف المؤكدة</div>
+              <div id="perf-exp" class="text-xl font-black text-rose-900 mt-1 tabular-nums">0.00 دج</div>
+            </div>
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-xs font-bold text-slate-600">صافي التوفير الشهري</div>
+              <div id="perf-sav" class="text-xl font-black text-slate-900 mt-1 tabular-nums">0.00 دج</div>
+            </div>
+          </div>
+
+          <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+            <div id="perf-savings-bar" class="h-full bg-emerald-500 rounded-full transition-all" style="width:0%"></div>
+          </div>
+
+          <div id="perf-overspend-alert"></div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-6 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+            <h3 class="text-base font-extrabold text-slate-900">🔎 أكبر بنود الصرف خلال الشهر</h3>
+            <div id="perf-top-expenses" class="space-y-3"></div>
+          </div>
+
+          <div class="lg:col-span-6 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+            <h3 class="text-base font-extrabold text-slate-900">📈 أداء التجارة ونمو السيولة عبر الأشهر</h3>
+            <div class="grid grid-cols-3 gap-2.5 text-center">
+              <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
+                <div class="text-[11px] font-bold text-emerald-700">أرباح التجارة</div>
+                <div id="perf-trade-profit" class="text-sm font-black text-emerald-900 mt-1 tabular-nums">0.00 دج</div>
+              </div>
+              <div class="p-3 rounded-xl bg-sky-50 border border-sky-100">
+                <div class="text-[11px] font-bold text-sky-700">فروق الصرف</div>
+                <div id="perf-fx-profit" class="text-sm font-black text-sky-900 mt-1 tabular-nums">0.00 دج</div>
+              </div>
+              <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-100">
+                <div class="text-[11px] font-bold text-indigo-700">مخزون التجارة</div>
+                <div id="perf-trade-stock" class="text-sm font-black text-indigo-900 mt-1 tabular-nums">0.00 دج</div>
+              </div>
+            </div>
+            <div id="perf-monthly-chart" class="space-y-2.5 max-h-72 overflow-y-auto"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 8: ACCOUNTS & CATEGORIES -->
       <section id="tab-accounts" class="hidden fade-in space-y-6">
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <i data-lucide="plus-square" class="w-5 h-5 text-indigo-600"></i>
-                إضافة حساب جديد
-              </h3>
+              <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="plus-square" class="w-5 h-5 text-indigo-600"></i>إضافة حساب جديد</h3>
               <p class="text-xs text-slate-500 mt-0.5">اكتب اسم الحساب بحريتك، ثم حدد تصنيفه المحاسبي بدقة.</p>
             </div>
-            <button type="button" onclick="openCategoriesHelpModal()" class="px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-extrabold transition">
-              ؟ ما الفرق بين التصنيفات؟
-            </button>
+            <button type="button" onclick="openCategoriesHelpModal()" class="px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-extrabold transition">؟ ما الفرق بين التصنيفات؟</button>
           </div>
 
           <form onsubmit="addAccount(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -409,9 +461,7 @@
         </div>
 
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div class="p-4 border-b border-slate-100 font-extrabold text-slate-800">
-            قائمة الحسابات والتصنيفات (اضغط على أي حساب لعرض تفاصيله أو تعديله)
-          </div>
+          <div class="p-4 border-b border-slate-100 font-extrabold text-slate-800">قائمة الحسابات والتصنيفات (اضغط على أي حساب لعرض تفاصيله أو تعديله)</div>
           <div class="overflow-x-auto">
             <table class="w-full text-sm text-right">
               <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
@@ -429,28 +479,43 @@
         </div>
       </section>
 
-      <!-- TAB 7: SETTINGS & CLOUD SYNC (مستقل تماماً) -->
+      <!-- TAB 9: SETTINGS, CURRENCIES & CLOUD -->
       <section id="tab-settings" class="hidden fade-in space-y-6">
         <div id="settings-install-card" class="bg-gradient-to-l from-indigo-50 to-white rounded-2xl p-5 border border-indigo-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 class="text-base font-extrabold text-indigo-950">📲 تثبيت التطبيق على الهاتف</h3>
-            <p id="settings-install-desc" class="text-xs text-slate-600 mt-0.5">ثبّت التطبيق على الشاشة الرئيسية ليعمل بسرعة وكأنه تطبيق أصلي وبدون إنترنت.</p>
+            <p id="settings-install-desc" class="text-xs text-slate-600 mt-0.5">ثبّت التطبيق على الشاشة الرئيسية ليعمل بسرعة وبدون إنترنت.</p>
           </div>
-          <button id="settings-install-btn" onclick="triggerPwaInstall()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl shadow-sm shrink-0 transition">
-            📲 تثبيت التطبيق على الهاتف
-          </button>
+          <button id="settings-install-btn" onclick="triggerPwaInstall()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl shadow-sm shrink-0 transition">📲 تثبيت التطبيق على الهاتف</button>
         </div>
 
-        <!-- cloud.js mounts #cloud-card here -->
+        <!-- إدارة العملات والعملة الافتراضية -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">💱 إدارة العملات والعملة الافتراضية</h3>
+              <p class="text-xs text-slate-500 mt-0.5">حدد العملة الافتراضية عند إضافة أي معاملة أو حساب، واحذف العملات غير المستخدمة.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="text-xs font-bold text-slate-700">العملة الافتراضية:</label>
+              <select id="default-currency-select" onchange="MaliUI.chooseDefaultCurrency(this.value)" class="px-3 py-1.5 text-xs font-extrabold bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl"></select>
+            </div>
+          </div>
+
+          <form onsubmit="MaliUI.addCurrencyFromSettings(event)" class="flex gap-2">
+            <input type="text" id="new-cur-input" required placeholder="أضف عملة جديدة (مثل: GBP، SAR، TRY...)" class="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
+            <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl">إضافة عملة</button>
+          </form>
+
+          <div id="currencies-list-host" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+
         <div id="cloud-host-settings" class="space-y-4"></div>
 
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
-              <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <i data-lucide="shield-check" class="w-5 h-5 text-indigo-600"></i>
-                الجهاز، النسخ الاحتياطي، وإدارة البيانات
-              </h3>
+              <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="shield-check" class="w-5 h-5 text-indigo-600"></i>الجهاز، النسخ الاحتياطي، وإدارة البيانات</h3>
               <p class="text-xs text-slate-500 mt-0.5">معلومات الجهاز والربط والنسخ الاحتياطي.</p>
             </div>
             <div class="text-left text-xs bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
@@ -461,14 +526,8 @@
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">البريد الإلكتروني</label>
-              <input type="email" id="user-license-email" dir="ltr" placeholder="user@example.com" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1">رابط التراخيص (اختياري)</label>
-              <input type="url" id="license-webapp-input" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl">
-            </div>
+            <div><label class="block text-xs font-bold text-slate-700 mb-1">البريد الإلكتروني</label><input type="email" id="user-license-email" dir="ltr" placeholder="user@example.com" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"></div>
+            <div><label class="block text-xs font-bold text-slate-700 mb-1">رابط التراخيص (اختياري)</label><input type="url" id="license-webapp-input" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl"></div>
           </div>
 
           <div>
@@ -521,21 +580,18 @@
     <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92vh] overflow-y-auto fade-in">
       <div class="sticky top-0 bg-white border-b border-slate-100 px-5 py-4 flex items-center justify-between z-10">
         <h3 id="tx-modal-title" class="text-lg font-extrabold text-slate-900">معاملة مالية جديدة</h3>
-        <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600">
-          <i data-lucide="x" class="w-4 h-4"></i>
-        </button>
+        <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
 
       <form id="tx-form" onsubmit="handleTransactionSubmit(event)" class="p-5 space-y-4">
         <input type="hidden" id="tx-edit-id" value="" />
-
         <div>
           <label class="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
           <input type="date" id="tx-date" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
         </div>
 
         <div class="p-3.5 rounded-xl bg-rose-50/60 border border-rose-100 space-y-2">
-          <div class="text-xs font-extrabold text-rose-700">من حساب (المرسل — اتركه فارغاً عند الشراء بالدين)</div>
+          <div class="text-xs font-extrabold text-rose-700">من حساب (المرسل — اتركه فارغاً عند الشراء بالدين أو الدخل)</div>
           <div class="grid grid-cols-12 gap-2">
             <input type="number" step="0.01" id="tx-sent-amt" oninput="syncRecvIfSameCur()" placeholder="المبلغ" class="col-span-5 px-3 py-2 text-sm bg-white border border-rose-200 rounded-lg tabular-nums">
             <select id="tx-sent-cur" onchange="syncRecvIfSameCur()" class="col-span-3 px-2 py-2 text-sm bg-white border border-rose-200 rounded-lg"></select>
@@ -552,7 +608,6 @@
           </div>
         </div>
 
-        <!-- Auto-Inferred Type Chip + Optional Manual Override -->
         <div class="p-3 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-2">
           <div class="flex items-center justify-between gap-2 text-xs">
             <span class="text-indigo-900">تم التعرف تلقائياً: <strong id="tx-inferred-label" class="font-extrabold">تحويل</strong></span>
@@ -572,7 +627,6 @@
           </div>
         </div>
 
-        <!-- Smart Contradiction Alert Box -->
         <div id="tx-conflict-box" class="hidden p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2.5">
           <div class="text-xs font-extrabold text-amber-900">⚠️ تنبيه ذكي: يوجد تعارض مع تصنيف الحساب</div>
           <p id="tx-conflict-msg" class="text-xs text-amber-900 leading-relaxed"></p>
@@ -583,14 +637,8 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">رسوم العملية (اختياري)</label>
-            <input type="number" step="0.01" min="0" id="tx-fee" placeholder="0" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl tabular-nums">
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">ملاحظة (اختياري)</label>
-            <input type="text" id="tx-desc" placeholder="ملاحظة قصيرة..." class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
-          </div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">رسوم العملية (اختياري)</label><input type="number" step="0.01" min="0" id="tx-fee" placeholder="0" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl tabular-nums"></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">ملاحظة (اختياري)</label><input type="text" id="tx-desc" placeholder="ملاحظة قصيرة..." class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></div>
         </div>
 
         <div id="tx-person-box" class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-1.5">
@@ -608,14 +656,8 @@
         <div id="tx-due-box" class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2.5">
           <div class="text-xs font-extrabold text-amber-900">موعد السداد (اختياري)</div>
           <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label class="block text-[11px] font-bold text-amber-800 mb-1">تاريخ الاستحقاق</label>
-              <input type="date" id="tx-due-date" class="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-200 rounded-lg">
-            </div>
-            <div class="hidden">
-              <label class="block text-[11px] font-bold text-amber-800 mb-1">تكرار كل (أيام)</label>
-              <input type="number" min="1" id="tx-repeat-days" value="3" class="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-200 rounded-lg tabular-nums">
-            </div>
+            <div><label class="block text-[11px] font-bold text-amber-800 mb-1">تاريخ الاستحقاق</label><input type="date" id="tx-due-date" class="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-200 rounded-lg"></div>
+            <div class="hidden"><label class="block text-[11px] font-bold text-amber-800 mb-1">تكرار كل (أيام)</label><input type="number" min="1" id="tx-repeat-days" value="3" class="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-200 rounded-lg tabular-nums"></div>
           </div>
         </div>
 
@@ -627,30 +669,21 @@
     </div>
   </div>
 
-  <!-- ORGANIZED ACCOUNT / LIQUIDITY VIEW MODAL -->
+  <!-- ACCOUNT / LIQUIDITY VIEW MODAL -->
   <div id="liquidity-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-white w-full sm:max-w-xl rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4 max-h-[92vh] overflow-y-auto fade-in">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <div>
-          <h3 id="liq-modal-title" class="text-base font-extrabold text-slate-900">تفاصيل الحساب</h3>
-          <p id="liq-modal-sub" class="text-[11px] text-slate-500"></p>
-        </div>
+        <div><h3 id="liq-modal-title" class="text-base font-extrabold text-slate-900">تفاصيل الحساب</h3><p id="liq-modal-sub" class="text-[11px] text-slate-500"></p></div>
         <button onclick="closeLiquidityModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
-
       <div id="liq-modal-total" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between font-black text-slate-900 tabular-nums text-sm"></div>
       <div id="acc-modal-deficit-hint" class="hidden"></div>
       <div id="acc-modal-actions-bar" class="hidden flex flex-wrap gap-2"></div>
-
       <div id="quick-fix-panel" class="hidden p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2.5">
         <div class="text-xs font-extrabold text-indigo-900">إضافة رصيد افتتاحي أو معاملة منسية بتاريخ سابق</div>
         <form onsubmit="saveQuickOpeningOrMissingTx(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <input type="hidden" id="qf-acc" />
-          <input type="hidden" id="qf-cur" />
-          <select id="qf-mode" class="px-2.5 py-2 text-xs bg-white border border-indigo-200 rounded-lg font-bold">
-            <option value="IN">إضافة رصيد / دخول (+)</option>
-            <option value="OUT">خصم رصيد / خروج (-)</option>
-          </select>
+          <input type="hidden" id="qf-acc" /><input type="hidden" id="qf-cur" />
+          <select id="qf-mode" class="px-2.5 py-2 text-xs bg-white border border-indigo-200 rounded-lg font-bold"><option value="IN">إضافة رصيد / دخول (+)</option><option value="OUT">خصم رصيد / خروج (-)</option></select>
           <input type="number" step="0.01" id="qf-amt" required placeholder="المبلغ" class="px-2.5 py-2 text-xs bg-white border border-indigo-200 rounded-lg tabular-nums">
           <input type="number" step="0.01" id="qf-cost-da" placeholder="التكلفة بالدينار (اختياري)" class="px-2.5 py-2 text-xs bg-white border border-indigo-200 rounded-lg tabular-nums">
           <input type="date" id="qf-date" required class="px-2.5 py-2 text-xs bg-white border border-indigo-200 rounded-lg">
@@ -658,7 +691,6 @@
           <button type="submit" class="sm:col-span-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg transition">حفظ وترحيل على الرصيد</button>
         </form>
       </div>
-
       <div class="space-y-1.5">
         <div class="text-xs font-extrabold text-slate-600">سجل الحركات المرتب</div>
         <div id="liq-modal-list" class="space-y-2 max-h-64 overflow-y-auto text-xs"></div>
@@ -666,7 +698,7 @@
     </div>
   </div>
 
-  <!-- CATEGORIES GUIDE (?) MODAL -->
+  <!-- CATEGORIES GUIDE MODAL -->
   <div id="categories-help-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white w-full max-w-xl rounded-2xl shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto fade-in">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -687,15 +719,9 @@
       </div>
       <form onsubmit="saveEditAccount(event)" class="space-y-3">
         <input type="hidden" id="edit-acc-old-name" />
+        <div><label class="block text-xs font-bold text-slate-700 mb-1">اسم الحساب</label><input type="text" id="edit-acc-name" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></div>
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">اسم الحساب</label>
-          <input type="text" id="edit-acc-name" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
-        </div>
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="text-xs font-bold text-slate-700">التصنيف</label>
-            <button type="button" onclick="openCategoriesHelpModal()" class="text-[11px] font-extrabold text-sky-700 underline">؟ شرح التصنيفات</button>
-          </div>
+          <div class="flex items-center justify-between mb-1"><label class="text-xs font-bold text-slate-700">التصنيف</label><button type="button" onclick="openCategoriesHelpModal()" class="text-[11px] font-extrabold text-sky-700 underline">؟ شرح التصنيفات</button></div>
           <select id="edit-acc-cat" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl font-bold">
             <option value="liquid">سيولة ونقدية (كاش، بنك، محافظ)</option>
             <option value="trade">بضاعة وتجارة (مخزون وسلع)</option>
@@ -704,10 +730,7 @@
             <option value="expense">مصاريف واستهلاك</option>
           </select>
         </div>
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">العملة الافتراضية</label>
-          <select id="edit-acc-cur" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></select>
-        </div>
+        <div><label class="block text-xs font-bold text-slate-700 mb-1">العملة الافتراضية</label><select id="edit-acc-cur" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></select></div>
         <div class="flex gap-2 pt-2">
           <button type="submit" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm">حفظ وإعادة الحساب</button>
           <button type="button" onclick="closeEditAccountModal()" class="py-2.5 px-4 bg-slate-100 text-slate-700 font-bold rounded-xl text-sm">إلغاء</button>
@@ -716,7 +739,7 @@
     </div>
   </div>
 
-  <!-- PWA INSTALL GUIDE MODAL (iOS / Android) -->
+  <!-- PWA INSTALL GUIDE MODAL -->
   <div id="pwa-install-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl p-5 space-y-4 fade-in">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -738,14 +761,8 @@
       <form onsubmit="confirmPostponeReminder(event)" class="space-y-3">
         <input type="hidden" id="postpone-rem-id">
         <p id="postpone-rem-info" class="text-xs text-slate-600 font-bold"></p>
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">التاريخ الجديد للسداد</label>
-          <input type="date" id="postpone-new-date" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
-        </div>
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">تكرار التذكير كل (أيام)</label>
-          <input type="number" min="1" id="postpone-repeat-days" value="3" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl tabular-nums">
-        </div>
+        <div><label class="block text-xs font-bold text-slate-700 mb-1">التاريخ الجديد للسداد</label><input type="date" id="postpone-new-date" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></div>
+        <div><label class="block text-xs font-bold text-slate-700 mb-1">تكرار التذكير كل (أيام)</label><input type="number" min="1" id="postpone-repeat-days" value="3" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl tabular-nums"></div>
         <div class="flex gap-2 pt-2">
           <button type="submit" class="flex-1 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-sm">تأكيد التأجيل</button>
           <button type="button" onclick="closePostponeModal()" class="py-2.5 px-4 bg-slate-100 text-slate-700 font-bold rounded-xl text-sm">إلغاء</button>
@@ -761,7 +778,7 @@
   </div>
 
   <script>
-    const APP_BUILD_ID = "2026-12-21-v10.0";
+    const APP_BUILD_ID = "2026-12-22-v11.0";
     const DEFAULT_WEBAPP_URL = "";
     const STORAGE_KEYS = {
       BUILD: "mali_seen_build_id",
@@ -791,17 +808,8 @@
     ];
 
     let state = {
-      transactions: [],
-      accounts: [...DEFAULT_ACCOUNTS],
-      peopleContacts: [],
-      reminders: [],
-      subscriptions: [],
-      webAppUrl: DEFAULT_WEBAPP_URL,
-      licenseEmail: "",
-      licenseWebAppUrl: "",
-      deviceId: "",
-      deviceApproved: false,
-      paymentDueMsg: ""
+      transactions: [], accounts: [...DEFAULT_ACCOUNTS], peopleContacts: [], reminders: [], subscriptions: [],
+      webAppUrl: DEFAULT_WEBAPP_URL, licenseEmail: "", licenseWebAppUrl: "", deviceId: "", deviceApproved: false, paymentDueMsg: ""
     };
 
     let lastEngineResult = null;
@@ -813,28 +821,20 @@
       const s = String(val).trim();
       if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
       const d = new Date(s);
-      if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
-      return s;
+      return isNaN(d.getTime()) ? s : d.toISOString().slice(0, 10);
     }
 
     function readWithFallback(primaryKey, oldKeys, fallbackVal) {
       const p = localStorage.getItem(primaryKey);
       if (p !== null) return p;
-      for (const k of oldKeys) {
-        const v = localStorage.getItem(k);
-        if (v !== null) return v;
-      }
+      for (const k of oldKeys) { const v = localStorage.getItem(k); if (v !== null) return v; }
       return fallbackVal;
     }
 
     function resetPaymentLock() {
-      state.paymentDueMsg = "";
-      state.deviceApproved = true;
-      localStorage.removeItem(STORAGE_KEYS.PAYMENT_DUE_MSG);
-      localStorage.removeItem("mali_v7_payment_msg");
-      persistLocal();
-      updateDeviceAndEmailUI();
-      showToast("تم تصفير القفل بنجاح");
+      state.paymentDueMsg = ""; state.deviceApproved = true;
+      localStorage.removeItem(STORAGE_KEYS.PAYMENT_DUE_MSG); localStorage.removeItem("mali_v7_payment_msg");
+      persistLocal(); updateDeviceAndEmailUI(); showToast("تم تصفير القفل بنجاح");
     }
 
     async function checkForNewBuild(manual = false) {
@@ -856,10 +856,7 @@
         }
         if (remoteBuild && remoteBuild !== lastSeen) localStorage.setItem(STORAGE_KEYS.BUILD, remoteBuild);
         if (manual) showToast("أنت على أحدث إصدار من التطبيق");
-      } catch (e) {
-      } finally {
-        isCheckingBuild = false;
-      }
+      } catch (e) {} finally { isCheckingBuild = false; }
     }
 
     function getOrCreateDeviceId() {
@@ -868,19 +865,12 @@
       return id;
     }
 
-    function setDiag(msg) {
-      const el = document.getElementById("sync-diag-text");
-      if (el) el.textContent = msg;
-    }
+    function setDiag(msg) { const el = document.getElementById("sync-diag-text"); if (el) el.textContent = msg; }
 
     function initApp() {
       localStorage.setItem(STORAGE_KEYS.BUILD, APP_BUILD_ID);
-      const buildTag = document.getElementById("build-tag");
-      if (buildTag) buildTag.textContent = APP_BUILD_ID;
-
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("sw.js").then(reg => { reg.update().catch(() => {}); }).catch(() => {});
-      }
+      if (document.getElementById("build-tag")) document.getElementById("build-tag").textContent = APP_BUILD_ID;
+      if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(reg => reg.update().catch(() => {})).catch(() => {});
 
       state.deviceId = getOrCreateDeviceId();
       state.webAppUrl = readWithFallback(STORAGE_KEYS.URL, ["mali_v7_url", "mali_v6_url", "mali_v5_url"], DEFAULT_WEBAPP_URL);
@@ -903,17 +893,11 @@
       state.peopleContacts = Array.isArray(savedPeople) ? savedPeople : [];
       state.reminders = Array.isArray(savedRem) ? savedRem : [];
 
-      if (window.MaliEngine && typeof window.MaliEngine.ensureAccountsMigrated === "function") {
-        window.MaliEngine.ensureAccountsMigrated();
-      }
-      persistLocal();
-      updateDeviceAndEmailUI();
-      renderAll();
-
+      if (window.MaliEngine && typeof window.MaliEngine.ensureAccountsMigrated === "function") window.MaliEngine.ensureAccountsMigrated();
+      persistLocal(); updateDeviceAndEmailUI(); renderAll();
       checkForNewBuild(false);
       document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForNewBuild(false); });
       window.addEventListener("focus", () => checkForNewBuild(false));
-
       if (!state.deviceApproved && navigator.onLine) approveDeviceAndSync(false);
     }
 
@@ -923,10 +907,7 @@
       if (document.getElementById("detail-bound-email")) document.getElementById("detail-bound-email").textContent = emailText;
       if (document.getElementById("detail-device-id")) document.getElementById("detail-device-id").textContent = state.deviceId;
       if (document.getElementById("device-id-badge")) document.getElementById("device-id-badge").textContent = `جهاز: ${state.deviceId}`;
-      const licBadge = document.getElementById("license-badge");
-      const approvalEl = document.getElementById("detail-approval-state");
-      const lockBanner = document.getElementById("payment-lock-banner");
-
+      const licBadge = document.getElementById("license-badge"), approvalEl = document.getElementById("detail-approval-state"), lockBanner = document.getElementById("payment-lock-banner");
       if (state.paymentDueMsg) {
         if (licBadge) { licBadge.textContent = `مطلوب تفعيل • ${emailText}`; licBadge.className = "text-[11px] font-bold text-rose-600 truncate"; }
         if (approvalEl) { approvalEl.textContent = "معلق"; approvalEl.className = "font-bold text-rose-600"; }
@@ -963,17 +944,16 @@
       window._t = setTimeout(() => el.classList.add("hidden"), 2800);
     }
 
-    function fmt(n) {
-      return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
+    function fmt(n) { return Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
     function runMaliValuationEngine(transactions) {
       return {
         balances: {}, remainingCostDA: {}, accountTxHistory: {}, peopleMap: {}, fxAndTradeLog: [],
         impliedRateByCur: { EUR: null, USD: null }, liquidDeficits: [],
         totalFxGainDA: 0, totalTradeProfitDA: 0, totalTradeCostDA: 0, totalFeesDA: 0,
-        totalConfirmedExpensesDA: 0, totalUnconfirmedAccrualsDA: 0,
+        totalConfirmedExpensesDA: 0, totalUnconfirmedAccrualsDA: 0, totalConfirmedIncomeDA: 0, totalUnconfirmedIncomeAccrualsDA: 0,
         monthlyExpenses: { currentMonthKey: "", currentConfirmedDA: 0, currentAccruedUnconfirmedDA: 0, byMonth: {} },
+        performanceReport: { currentMonthKey: "", currentIncomeDA: 0, currentExpenseDA: 0, currentSavingsDA: 0, currentSavingsRatePct: 0, previousMonthsAvgExpenseDA: 0, isOverspending: false, overspendPct: 0, topExpenses: [], monthlySeries: [] },
         categoryTotals: { liquid: {}, trade: {}, receivable: {}, payable: {}, expense: {} },
         debtSummary: { receivables: [], payables: [], totalReceivableByCur: {}, totalPayableByCur: {} },
         enrichedTx: transactions || []
@@ -981,8 +961,7 @@
     }
 
     function getLiquidityByCurrency(cur, balances) {
-      const items = [];
-      let total = 0;
+      const items = []; let total = 0;
       (state.accounts || []).filter(a => a.Category === "liquid").forEach(acc => {
         const val = (balances && balances[`${acc.Name}|${cur}`]) || 0;
         if (Math.abs(val) > 0.001) { items.push({ name: acc.Name, category: acc.Category, balance: val }); total += val; }
@@ -997,46 +976,34 @@
       const res = await fetch(`${licUrl}${sep}action=checkLicense&email=${encodeURIComponent(email)}&deviceId=${encodeURIComponent(deviceId)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data && data.active === false) return { approved: false, paymentMsg: data.message || "الترخيص غير نشط" };
-      return { approved: true, paymentMsg: "" };
+      return (data && data.active === false) ? { approved: false, paymentMsg: data.message || "الترخيص غير نشط" } : { approved: true, paymentMsg: "" };
     }
 
     async function approveDeviceAndSync(showFeedback = true) {
-      const emailInput = document.getElementById("user-license-email");
-      const licUrlInput = document.getElementById("license-webapp-input");
-      const sheetUrlInput = document.getElementById("webapp-url-input");
+      const emailInput = document.getElementById("user-license-email"), licUrlInput = document.getElementById("license-webapp-input"), sheetUrlInput = document.getElementById("webapp-url-input");
       if (emailInput && emailInput.value.trim()) state.licenseEmail = emailInput.value.trim();
       if (licUrlInput) state.licenseWebAppUrl = licUrlInput.value.trim();
       if (sheetUrlInput && sheetUrlInput.value.trim()) state.webAppUrl = sheetUrlInput.value.trim();
-
       if (!navigator.onLine) {
         if (state.deviceApproved && !state.paymentDueMsg) { if (showFeedback) showToast("الجهاز معتمد محلياً (بدون إنترنت)"); return; }
-        if (showFeedback) showToast("يلزم اتصال بالإنترنت للموافقة");
-        return;
+        if (showFeedback) showToast("يلزم اتصال بالإنترنت للموافقة"); return;
       }
       try {
         const licRes = await verifyDeviceOnServer(state.licenseEmail, state.deviceId);
         if (!licRes.approved) {
           state.deviceApproved = false; state.paymentDueMsg = licRes.paymentMsg;
-          persistLocal(); updateDeviceAndEmailUI();
-          if (showFeedback) showToast("مطلوب تفعيل لهذا الجهاز");
-          return;
+          persistLocal(); updateDeviceAndEmailUI(); if (showFeedback) showToast("مطلوب تفعيل لهذا الجهاز"); return;
         }
         state.deviceApproved = true; state.paymentDueMsg = "";
-        persistLocal(); updateDeviceAndEmailUI();
-        await syncFromSheet(showFeedback);
-      } catch (err) {
-        setDiag(`تعذر التحقق: ${err.message}`);
-        if (showFeedback) showToast("تعذر الاتصال بالخادم");
-      }
+        persistLocal(); updateDeviceAndEmailUI(); await syncFromSheet(showFeedback);
+      } catch (err) { setDiag(`تعذر التحقق: ${err.message}`); if (showFeedback) showToast("تعذر الاتصال بالخادم"); }
     }
 
     async function syncFromSheet(showFeedback = true) {
       if (state.paymentDueMsg) { updateDeviceAndEmailUI(); if (showFeedback) showToast("المزامنة متوقفة"); return; }
       const url = (state.webAppUrl || "").trim();
       if (!url) { if (showFeedback) showToast("اربط حسابك في Google من تبويب «الإعدادات والربط السحابي»"); return; }
-      const sub = document.getElementById("sync-status-sub");
-      sub.textContent = "جاري المزامنة...";
+      const sub = document.getElementById("sync-status-sub"); sub.textContent = "جاري المزامنة...";
       try {
         const res = await fetch(url, { redirect: "follow" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1045,23 +1012,17 @@
         if (Array.isArray(data.transactions)) state.transactions = data.transactions.filter(t => t && (t.ID || t.Desc || Number(t.SentAmt) || Number(t.RecAmt)));
         if (Array.isArray(data.people)) state.peopleContacts = data.people.filter(p => p && p.Name);
         if (Array.isArray(data.reminders)) state.reminders = data.reminders.filter(r => r && (r.ID || r.Person));
-        state.deviceApproved = true;
-        persistLocal(); updateDeviceAndEmailUI(); renderAll();
+        state.deviceApproved = true; persistLocal(); updateDeviceAndEmailUI(); renderAll();
         sub.textContent = `تمت المزامنة: ${state.transactions.length} معاملة`;
         if (showFeedback) showToast(`تمت مزامنة ${state.transactions.length} معاملة`);
-      } catch (e) {
-        sub.textContent = `فشلت المزامنة: ${e.message}`;
-        if (showFeedback) showToast("تعذر الجلب من Google Sheets");
-      }
+      } catch (e) { sub.textContent = `فشلت المزامنة: ${e.message}`; if (showFeedback) showToast("تعذر الجلب من Google Sheets"); }
     }
 
     async function postToSheet(payload) {
       if (state.paymentDueMsg) return;
       const url = (state.webAppUrl || "").trim();
       if (!url || !navigator.onLine) return;
-      try {
-        await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...payload, deviceId: state.deviceId, userEmail: state.licenseEmail }) });
-      } catch (e) {}
+      try { await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...payload, deviceId: state.deviceId, userEmail: state.licenseEmail }) }); } catch (e) {}
     }
 
     function renderAll() {
@@ -1078,14 +1039,10 @@
 
     function populateSelectsAndDatalist() {
       const accNames = new Set((state.accounts || []).map(a => a.Name));
-      (state.transactions || []).forEach(t => {
-        if (t.SentAcc) accNames.add(String(t.SentAcc).trim());
-        if (t.RecAcc) accNames.add(String(t.RecAcc).trim());
-      });
+      (state.transactions || []).forEach(t => { if (t.SentAcc) accNames.add(String(t.SentAcc).trim()); if (t.RecAcc) accNames.add(String(t.RecAcc).trim()); });
       const opts = Array.from(accNames).map(n => `<option value="${n}">${n}</option>`).join("");
       document.getElementById("tx-sent-acc").innerHTML = `<option value="">— بدون (دين / دخل) —</option>` + opts;
       document.getElementById("tx-rec-acc").innerHTML = `<option value="">— بدون —</option>` + opts;
-
       const pNames = new Set();
       (state.peopleContacts || []).forEach(p => p.Name && pNames.add(String(p.Name).trim()));
       (state.transactions || []).forEach(t => t.Person && pNames.add(String(t.Person).trim()));
@@ -1117,27 +1074,9 @@
       const history = lastEngineResult.accountTxHistory[key] || [];
       const currentBal = lastEngineResult.balances[key] || 0;
       const remCostDA = lastEngineResult.remainingCostDA[key] || 0;
-
       document.getElementById("liq-modal-title").textContent = `${accName} (${cur})`;
       document.getElementById("liq-modal-sub").textContent = `إجمالي الحركات المسجلة: ${history.length}`;
-      document.getElementById("liq-modal-list").innerHTML = history.length
-        ? history.slice().reverse().map(h => `
-            <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="font-bold text-slate-800 truncate">${h.desc || h.type} ${h.person ? `• <span class="text-indigo-600">${h.person}</span>` : ""}</div>
-                <div class="text-[11px] text-slate-400">${h.date || "—"} • ${h.role}</div>
-              </div>
-              <div class="text-left shrink-0 tabular-nums">
-                <div class="font-black ${h.delta >= 0 ? "text-emerald-700" : "text-rose-600"}">${h.delta >= 0 ? "+" : ""}${fmt(h.delta)} ${cur}</div>
-                ${Math.abs(h.costImpactDA) > 0.01 ? `<div class="text-[10px] text-slate-500">التكلفة بالدينار: ${fmt(h.costImpactDA)} دج</div>` : ""}
-              </div>
-            </div>`).join("")
-        : `<p class="text-center text-slate-400 py-5 text-xs">لا توجد حركات مسجلة على هذا الحساب بعد.</p>`;
-
-      document.getElementById("liq-modal-total").innerHTML = `
-        <span>الرصيد الحالي: <strong class="${currentBal < 0 ? "text-rose-600" : ""}">${fmt(currentBal)} ${cur}</strong></span>
-        <span class="text-indigo-700 text-xs">التكلفة المتبقية: ${fmt(remCostDA)} دج</span>`;
-
+      document.getElementById("liq-modal-total").innerHTML = `<span>الرصيد الحالي: <strong class="${currentBal < 0 ? "text-rose-600" : ""}">${fmt(currentBal)} ${cur}</strong></span><span class="text-indigo-700 text-xs">التكلفة المتبقية: ${fmt(remCostDA)} دج</span>`;
       document.getElementById("qf-acc").value = accName;
       document.getElementById("qf-cur").value = cur;
       document.getElementById("qf-date").value = new Date().toISOString().split("T")[0];
@@ -1152,52 +1091,34 @@
 
     async function saveQuickOpeningOrMissingTx(e) {
       e.preventDefault();
-      const acc = document.getElementById("qf-acc").value;
-      const cur = document.getElementById("qf-cur").value;
-      const mode = document.getElementById("qf-mode").value;
-      const amt = parseFloat(document.getElementById("qf-amt").value) || 0;
-      const costDA = parseFloat(document.getElementById("qf-cost-da").value) || 0;
-      const date = document.getElementById("qf-date").value;
+      const acc = document.getElementById("qf-acc").value, cur = document.getElementById("qf-cur").value;
+      const mode = document.getElementById("qf-mode").value, amt = parseFloat(document.getElementById("qf-amt").value) || 0;
+      const costDA = parseFloat(document.getElementById("qf-cost-da").value) || 0, date = document.getElementById("qf-date").value;
       const desc = document.getElementById("qf-desc").value.trim() || "رصيد افتتاحي";
       if (amt <= 0) return;
 
       const tx = {
-        ID: "TX-" + Date.now(),
-        Date: date,
+        ID: "TX-" + Date.now(), Date: date,
         Type: mode === "IN" ? (cur !== "DA" && costDA > 0 ? "شراء عملة-تجارة" : "دخل") : "مصروف",
-        Desc: desc,
-        Person: "",
+        Desc: desc, Person: "",
         SentAmt: mode === "OUT" ? amt : (cur !== "DA" && costDA > 0 ? costDA : 0),
         SentCur: mode === "OUT" ? cur : "DA",
         SentAcc: mode === "OUT" ? acc : (cur !== "DA" && costDA > 0 ? "الصندوق النقدي" : ""),
-        RecAmt: mode === "IN" ? amt : 0,
-        RecCur: cur,
-        RecAcc: mode === "IN" ? acc : "",
-        Fee: 0,
-        CostDA: costDA || (cur === "DA" ? amt : 0),
-        DueDate: "",
-        repeatDays: 3
+        RecAmt: mode === "IN" ? amt : 0, RecCur: cur, RecAcc: mode === "IN" ? acc : "",
+        Fee: 0, CostDA: costDA || (cur === "DA" ? amt : 0), DueDate: "", repeatDays: 3
       };
-
-      state.transactions.push(tx);
-      persistLocal();
-      renderAll();
-      openAccountTransactionsModal(acc, cur);
+      state.transactions.push(tx); persistLocal(); renderAll(); openAccountTransactionsModal(acc, cur);
       await postToSheet({ action: "ADD_TX", data: tx });
       showToast("تمت إضافة الرصيد وتحديث الحسابات");
     }
 
     function renderDashboard(engine) {
-      const da = getLiquidityByCurrency("DA", engine.balances);
-      const eur = getLiquidityByCurrency("EUR", engine.balances);
-      const usd = getLiquidityByCurrency("USD", engine.balances);
+      const da = getLiquidityByCurrency("DA", engine.balances), eur = getLiquidityByCurrency("EUR", engine.balances), usd = getLiquidityByCurrency("USD", engine.balances);
       if (document.getElementById("dash-liq-da")) document.getElementById("dash-liq-da").innerHTML = `${fmt(da.total)} DA`;
       if (document.getElementById("dash-liq-eur")) document.getElementById("dash-liq-eur").innerHTML = `${fmt(eur.total)} EUR`;
       if (document.getElementById("dash-liq-usd")) document.getElementById("dash-liq-usd").innerHTML = `${fmt(usd.total)} USD`;
-
       const eurRate = engine.impliedRateByCur && engine.impliedRateByCur.EUR ? `${fmt(engine.impliedRateByCur.EUR)} دج/يورو` : "سعر الصرف بالدينار";
       document.getElementById("dash-fx-rate-badge").textContent = eurRate;
-
       const fxEl = document.getElementById("dash-fx-gain");
       fxEl.innerHTML = `${engine.totalFxGainDA >= 0 ? "+" : ""}${fmt(engine.totalFxGainDA)} <span class="text-xs font-bold">دج</span>`;
       fxEl.className = `text-xl font-black mt-1 tabular-nums ${engine.totalFxGainDA > 0 ? "text-emerald-600" : (engine.totalFxGainDA < 0 ? "text-rose-600" : "text-slate-900")}`;
@@ -1209,17 +1130,10 @@
       } else {
         logEl.innerHTML = engine.fxAndTradeLog.slice().reverse().slice(0, 12).map(item => `
           <div class="p-3 rounded-xl ${item.pendingReval ? "bg-amber-50/70 border border-amber-200" : (item.isTradeOrProduct ? "bg-indigo-50/60 border border-indigo-100" : "bg-slate-50 border border-slate-100")} flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="font-bold text-slate-800 truncate">${item.desc || item.recAcc} ${item.person ? `• <span class="text-indigo-600">${item.person}</span>` : ""}</div>
-              <div class="text-[11px] text-slate-500">${item.sentAmt} ${item.sentCur} (${item.sentAcc || "محول"}) ← ${item.recAmt} ${item.recCur} (${item.recAcc})</div>
-            </div>
-            <div class="text-left shrink-0 tabular-nums">
-              ${item.pendingReval ? `<div class="font-bold text-amber-800">معلّق بالدين</div>` : `<div class="font-extrabold text-slate-800">${fmt(item.costDA)} دج</div>`}
-              ${item.fxGainDA !== null ? `<div class="text-[11px] font-bold ${item.fxGainDA >= 0 ? "text-emerald-600" : "text-rose-600"}">فرق الصرف: ${item.fxGainDA >= 0 ? "+" : ""}${fmt(item.fxGainDA)} دج</div>` : ""}
-            </div>
+            <div class="min-w-0"><div class="font-bold text-slate-800 truncate">${item.desc || item.recAcc} ${item.person ? `• <span class="text-indigo-600">${item.person}</span>` : ""}</div><div class="text-[11px] text-slate-500">${item.sentAmt} ${item.sentCur} (${item.sentAcc || "محول"}) ← ${item.recAmt} ${item.recCur} (${item.recAcc})</div></div>
+            <div class="text-left shrink-0 tabular-nums">${item.pendingReval ? `<div class="font-bold text-amber-800">معلّق بالدين</div>` : `<div class="font-extrabold text-slate-800">${fmt(item.costDA)} دج</div>`}${item.fxGainDA !== null ? `<div class="text-[11px] font-bold ${item.fxGainDA >= 0 ? "text-emerald-600" : "text-rose-600"}">فرق الصرف: ${item.fxGainDA >= 0 ? "+" : ""}${fmt(item.fxGainDA)} دج</div>` : ""}</div>
           </div>`).join("");
       }
-
       const activeRems = state.reminders.filter(r => r.Status === "ACTIVE");
       if (document.getElementById("sidebar-rem-badge")) document.getElementById("sidebar-rem-badge").textContent = activeRems.length;
     }
@@ -1230,7 +1144,7 @@
     function renderAccounts() {}
 
     function switchTab(tab) {
-      ["dashboard", "transactions", "people", "reminders", "subscriptions", "accounts", "settings"].forEach(t => {
+      ["dashboard", "transactions", "people", "reminders", "subscriptions", "audit", "performance", "accounts", "settings"].forEach(t => {
         const sec = document.getElementById(`tab-${t}`);
         if (sec) sec.classList.toggle("hidden", t !== tab);
         const d = document.getElementById(`desk-nav-${t}`); if (d) d.classList.toggle("nav-active", t === tab);
@@ -1238,11 +1152,15 @@
       });
       const titles = {
         dashboard: "الرئيسية", transactions: "المعاملات", people: "الأشخاص والديون",
-        reminders: "التذكيرات", subscriptions: "الاشتراكات",
+        reminders: "التذكيرات", subscriptions: "الاشتراكات والدخل الدوري",
+        audit: "الجرد السريع وتسوية الأرصدة", performance: "الأداء والتوفير",
         accounts: "الحسابات والتصنيفات", settings: "الإعدادات والربط السحابي"
       };
       document.getElementById("page-title").textContent = titles[tab] || "Dinari";
       if (tab === "subscriptions" && window.MaliUI) window.MaliUI.updateSubscriptionsBadgesAndBanner();
+      if (tab === "audit" && window.MaliUI) window.MaliUI.renderAuditTab();
+      if (tab === "performance" && window.MaliUI && lastEngineResult) window.MaliUI.renderPerformanceTab(lastEngineResult);
+      if (tab === "settings" && window.MaliUI) window.MaliUI.renderCurrenciesManager();
       if (window.lucide) lucide.createIcons();
     }
 
@@ -1319,16 +1237,14 @@
       if (opt.type) { pendingClarificationTx.Type = opt.type; document.getElementById("tx-type").value = opt.type; }
       if (opt.recAcc && state.accounts.some(a => a.Name === opt.recAcc)) { pendingClarificationTx.RecAcc = opt.recAcc; document.getElementById("tx-rec-acc").value = opt.recAcc; }
       if (opt.sentAcc && state.accounts.some(a => a.Name === opt.sentAcc)) { pendingClarificationTx.SentAcc = opt.sentAcc; document.getElementById("tx-sent-acc").value = opt.sentAcc; }
-      const chosen = pendingClarificationTx;
-      pendingClarificationTx = null;
+      const chosen = pendingClarificationTx; pendingClarificationTx = null;
       document.getElementById("smart-clarify-box").classList.add("hidden");
       finalizeSaveTransaction(chosen);
     }
 
     async function handleTransactionSubmit(e) {
       e.preventDefault();
-      const editId = document.getElementById("tx-edit-id").value;
-      const isEdit = Boolean(editId);
+      const editId = document.getElementById("tx-edit-id").value, isEdit = Boolean(editId);
       const tx = {
         ID: isEdit ? editId : ("TX-" + Date.now()),
         Date: document.getElementById("tx-date").value,
@@ -1346,20 +1262,15 @@
         repeatDays: parseInt(document.getElementById("tx-repeat-days").value, 10) || 3,
         _isEdit: isEdit
       };
-
       const amb = !isEdit ? detectAmbiguity(tx) : null;
       if (amb) {
         pendingClarificationTx = tx;
         document.getElementById("smart-clarify-question").textContent = amb.question;
-        const boxOpts = document.getElementById("smart-clarify-options");
-        boxOpts.innerHTML = "";
+        const boxOpts = document.getElementById("smart-clarify-options"); boxOpts.innerHTML = "";
         amb.options.forEach(o => {
-          const btn = document.createElement("button");
-          btn.type = "button";
+          const btn = document.createElement("button"); btn.type = "button";
           btn.className = "px-3 py-1.5 bg-white hover:bg-sky-100 text-sky-900 border border-sky-300 rounded-lg text-xs font-bold transition";
-          btn.textContent = o.label;
-          btn.onclick = () => applyClarificationChoice(o);
-          boxOpts.appendChild(btn);
+          btn.textContent = o.label; btn.onclick = () => applyClarificationChoice(o); boxOpts.appendChild(btn);
         });
         document.getElementById("smart-clarify-box").classList.remove("hidden");
         return;
@@ -1368,14 +1279,12 @@
     }
 
     async function finalizeSaveTransaction(tx) {
-      const isEdit = Boolean(tx._isEdit);
-      delete tx._isEdit;
+      const isEdit = Boolean(tx._isEdit); delete tx._isEdit;
       if (isEdit) {
         const idx = state.transactions.findIndex(t => String(t.ID || t.id) === String(tx.ID));
         if (idx > -1) state.transactions[idx] = { ...state.transactions[idx], ...tx };
-      } else {
-        state.transactions.push(tx);
-      }
+      } else state.transactions.push(tx);
+
       if (!isEdit && tx.DueDate && tx.Person) {
         const contact = state.peopleContacts.find(p => (p.Name || "").trim() === tx.Person) || {};
         state.reminders.push({
@@ -1407,15 +1316,12 @@
 
     function savePersonContact(e) {
       e.preventDefault();
-      const Name = document.getElementById("p-name").value.trim();
-      const Email = document.getElementById("p-email").value.trim();
-      const Phone = document.getElementById("p-phone").value.trim();
+      const Name = document.getElementById("p-name").value.trim(), Email = document.getElementById("p-email").value.trim(), Phone = document.getElementById("p-phone").value.trim();
       if (!Name) return;
       const idx = state.peopleContacts.findIndex(p => (p.Name || "").trim() === Name);
       if (idx > -1) state.peopleContacts[idx] = { ...state.peopleContacts[idx], Name, Email, Phone };
       else state.peopleContacts.push({ Name, Email, Phone, Notes: "" });
-      e.target.reset(); persistLocal(); renderAll();
-      showToast(`تم حفظ بيانات ${Name}`);
+      e.target.reset(); persistLocal(); renderAll(); showToast(`تم حفظ بيانات ${Name}`);
     }
 
     function openPostponeModal(remId) {
@@ -1431,9 +1337,7 @@
 
     async function confirmPostponeReminder(e) {
       e.preventDefault();
-      const id = document.getElementById("postpone-rem-id").value;
-      const newDueDate = document.getElementById("postpone-new-date").value;
-      const repeatDays = parseInt(document.getElementById("postpone-repeat-days").value, 10) || 3;
+      const id = document.getElementById("postpone-rem-id").value, newDueDate = document.getElementById("postpone-new-date").value, repeatDays = parseInt(document.getElementById("postpone-repeat-days").value, 10) || 3;
       const rem = state.reminders.find(r => r.ID === id);
       if (rem) { rem.DueDate = newDueDate; rem.RepeatDays = repeatDays; rem.Status = "ACTIVE"; }
       persistLocal(); closePostponeModal(); renderAll();
@@ -1453,33 +1357,24 @@
       state.webAppUrl = document.getElementById("webapp-url-input").value.trim() || DEFAULT_WEBAPP_URL;
       state.licenseEmail = document.getElementById("user-license-email").value.trim();
       state.licenseWebAppUrl = document.getElementById("license-webapp-input").value.trim();
-      persistLocal(); updateDeviceAndEmailUI();
-      showToast("تم حفظ الإعدادات");
+      persistLocal(); updateDeviceAndEmailUI(); showToast("تم حفظ الإعدادات");
     }
 
     function addAccount(e) {
       e.preventDefault();
-      const Name = document.getElementById("acc-name").value.trim();
-      const Category = document.getElementById("acc-cat").value;
-      const DefaultCur = document.getElementById("acc-cur").value;
+      const Name = document.getElementById("acc-name").value.trim(), Category = document.getElementById("acc-cat").value, DefaultCur = document.getElementById("acc-cur").value;
       if (!Name) return;
       if (state.accounts.some(a => String(a.Name).trim() === Name)) { showToast("هذا الحساب موجود بالفعل"); return; }
       if (!["liquid", "trade", "receivable", "payable", "expense"].includes(Category)) { showToast("اختر تصنيفاً صحيحاً"); return; }
       state.accounts.push({ Name, Category, DefaultCur });
-      e.target.reset(); persistLocal(); renderAll();
-      postToSheet({ action: "SYNC_ACCOUNTS" });
+      e.target.reset(); persistLocal(); renderAll(); postToSheet({ action: "SYNC_ACCOUNTS" });
       showToast(`تمت إضافة حساب «${Name}»`);
     }
 
     function clearLocalData() {
-      localStorage.removeItem(STORAGE_KEYS.TX);
-      localStorage.removeItem(STORAGE_KEYS.REM);
-      localStorage.removeItem(STORAGE_KEYS.PEOPLE);
-      localStorage.removeItem(STORAGE_KEYS.ACC);
-      localStorage.removeItem(STORAGE_KEYS.PAYMENT_DUE_MSG);
-      localStorage.removeItem("mali_v7_payment_msg");
-      state.transactions = []; state.reminders = []; state.peopleContacts = [];
-      state.accounts = [...DEFAULT_ACCOUNTS]; state.paymentDueMsg = "";
+      localStorage.removeItem(STORAGE_KEYS.TX); localStorage.removeItem(STORAGE_KEYS.REM); localStorage.removeItem(STORAGE_KEYS.PEOPLE);
+      localStorage.removeItem(STORAGE_KEYS.ACC); localStorage.removeItem(STORAGE_KEYS.PAYMENT_DUE_MSG); localStorage.removeItem("mali_v7_payment_msg");
+      state.transactions = []; state.reminders = []; state.peopleContacts = []; state.accounts = [...DEFAULT_ACCOUNTS]; state.paymentDueMsg = "";
       persistLocal(); renderAll(); approveDeviceAndSync(true);
     }
 

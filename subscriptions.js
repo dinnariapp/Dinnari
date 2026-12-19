@@ -1,8 +1,12 @@
 /* ============================================================================
- * Dinari — نظام الاشتراكات الذكي (subscriptions.js)
- * ضبط طريقة المعالجة على مستوى كل اشتراك بشكل مستقل:
- *  1) manual_confirm (التنبيه عند الاستحقاق)
- *  2) auto_accrual   (التسجيل التلقائي كاستحقاق بوسم origin: "ACCRUAL")
+ * Dinari — نظام الاشتراكات والدخل الدوري الذكي (subscriptions.js)
+ * يدعم نوعين مستقلين:
+ *  1) مصروف / التزام دوري (entryKind: "expense"):
+ *     - manual_confirm: تنبيه عند الموعد ولا يُخصم إلا عند «تأكيد الدفع».
+ *     - auto_accrual: قيد تلقائي بوسم origin: "ACCRUAL" حتى «تأكيد الدفع الفعلي».
+ *  2) دخل / راتب دوري (entryKind: "income"):
+ *     - manual_confirm: تنبيه عند الموعد ولا يُضاف للسيولة حتى «تأكيد الاستلام».
+ *     - auto_accrual: قيد تلقائي بوسم origin: "ACCRUAL_INCOME" حتى «تأكيد الاستلام الفعلي».
  * ============================================================================ */
 (function (global) {
   "use strict";
@@ -17,11 +21,6 @@
     quarterly: "ربع سنوي (كل 3 أشهر)",
     yearly: "سنوي",
     custom: "مخصص (عدد أيام)"
-  };
-
-  const MODE_LABELS = {
-    manual_confirm: "تنبيه فقط عند الاستحقاق (يتطلب تأكيد الدفع)",
-    auto_accrual: "تسجيل تلقائي كاستحقاق (غير مؤكد حتى السداد الفعلي)"
   };
 
   let subscriptionsCache = null;
@@ -47,9 +46,8 @@
 
   function loadAccrualMeta() {
     if (accrualMetaCache && typeof accrualMetaCache === "object") return accrualMetaCache;
-    try {
-      accrualMetaCache = JSON.parse(localStorage.getItem(ACCRUAL_META_KEY) || "{}") || {};
-    } catch (e) { accrualMetaCache = {}; }
+    try { accrualMetaCache = JSON.parse(localStorage.getItem(ACCRUAL_META_KEY) || "{}") || {}; }
+    catch (e) { accrualMetaCache = {}; }
     return accrualMetaCache;
   }
 
@@ -83,6 +81,10 @@
         if (!tx.subscriptionId && m.subscriptionId) tx.subscriptionId = m.subscriptionId;
         if (!tx.subscriptionDueDate && m.subscriptionDueDate) tx.subscriptionDueDate = m.subscriptionDueDate;
         if (!tx.confirmedAt && m.confirmedAt) tx.confirmedAt = m.confirmedAt;
+      } else if (id.startsWith("TX-SUB-INC-") && !tx.origin) {
+        tx.origin = "ACCRUAL_INCOME";
+        if (tx.accrualConfirmed === undefined) tx.accrualConfirmed = false;
+        tx.accrualStatus = tx.accrualConfirmed ? "CONFIRMED" : "UNCONFIRMED";
       } else if (id.startsWith("TX-SUB-") && !tx.origin) {
         tx.origin = "ACCRUAL";
         if (tx.accrualConfirmed === undefined) tx.accrualConfirmed = false;
@@ -91,18 +93,27 @@
     });
   }
 
+  function defaultCur() {
+    if (global.MaliEngine && typeof global.MaliEngine.getDefaultCurrency === "function") {
+      return global.MaliEngine.getDefaultCurrency();
+    }
+    return "DA";
+  }
+
   function normalizeSubscription(sub) {
+    const entryKind = sub && sub.entryKind === "income" ? "income" : "expense";
     return {
       id: String((sub && sub.id) || ("SUB-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6))),
+      entryKind,
       name: String((sub && sub.name) || "").trim(),
       amount: Math.max(0, Number(sub && sub.amount) || 0),
-      currency: String((sub && sub.currency) || "DA").trim() || "DA",
+      currency: String((sub && sub.currency) || defaultCur()).trim() || "DA",
       cycle: (sub && CYCLE_LABELS[sub.cycle]) ? sub.cycle : "monthly",
       customDays: Math.max(1, parseInt(sub && sub.customDays, 10) || 30),
       nextDueDate: cleanDate(sub && sub.nextDueDate) || todayIso(),
       processingMode: (sub && sub.processingMode === "auto_accrual") ? "auto_accrual" : "manual_confirm",
       paymentAccount: String((sub && sub.paymentAccount) || "المحفظة الرئيسية").trim(),
-      expenseAccount: String((sub && sub.expenseAccount) || "مصاريف").trim(),
+      expenseAccount: String((sub && sub.expenseAccount) || (entryKind === "income" ? "دخل" : "مصاريف")).trim(),
       provider: String((sub && sub.provider) || "").trim(),
       active: (sub && sub.active !== undefined) ? Boolean(sub.active) : true,
       pendingNotification: Boolean(sub && sub.pendingNotification),
@@ -156,8 +167,7 @@
   function syncTx(actionName, tx) {
     if (typeof global.postToSheet !== "function" || !tx) return;
     global.postToSheet({
-      action: actionName,
-      id: tx.ID,
+      action: actionName, id: tx.ID,
       data: {
         id: tx.ID, date: tx.Date, type: tx.Type, desc: tx.Desc, person: tx.Person || "",
         sentAmt: tx.SentAmt, sentCur: tx.SentCur, sentAcc: tx.SentAcc,
@@ -168,28 +178,52 @@
     });
   }
 
-  function hasExistingCycleTx(subId, cycleDate) {
+  function hasExistingCycleTx(subId, cycleDate, isIncome) {
     if (!global.state || !Array.isArray(global.state.transactions)) return false;
-    const expectedId = "TX-SUB-" + subId + "-" + cycleDate;
-    return global.state.transactions.some(t => t && (String(t.ID || t.id) === expectedId || (String(t.subscriptionId || "") === String(subId) && cleanDate(t.subscriptionDueDate || t.Date) === cycleDate)));
+    const prefix = isIncome ? "TX-SUB-INC-" : "TX-SUB-";
+    const expectedId = prefix + subId + "-" + cycleDate;
+    return global.state.transactions.some(t => t && (
+      String(t.ID || t.id) === expectedId ||
+      (String(t.subscriptionId || "") === String(subId) && cleanDate(t.subscriptionDueDate || t.Date) === cycleDate)
+    ));
   }
 
-  function buildExpenseTx(sub, dateStr, isAccrual, cycleDate) {
-    const txId = isAccrual ? ("TX-SUB-" + sub.id + "-" + cycleDate) : ("TX-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5));
-    const tx = {
-      ID: txId, Date: dateStr, Type: "مصروف",
-      Desc: (isAccrual ? "استحقاق اشتراك: " : "سداد اشتراك: ") + sub.name + " (" + cycleDate + ")",
-      Person: sub.provider || "",
-      SentAmt: sub.amount, SentCur: sub.currency, SentAcc: sub.paymentAccount,
-      RecAmt: sub.amount, RecCur: sub.currency, RecAcc: sub.expenseAccount || "مصاريف",
-      Fee: 0, DueDate: cycleDate, repeatDays: 3,
-      origin: isAccrual ? "ACCRUAL" : "SUBSCRIPTION_MANUAL",
-      accrualConfirmed: !isAccrual,
-      accrualStatus: isAccrual ? "UNCONFIRMED" : "CONFIRMED",
-      subscriptionId: sub.id,
-      subscriptionDueDate: cycleDate,
-      confirmedAt: isAccrual ? "" : todayIso()
-    };
+  function buildRecurringTx(sub, dateStr, isAccrual, cycleDate) {
+    const isIncome = sub.entryKind === "income";
+    const txId = isAccrual
+      ? ((isIncome ? "TX-SUB-INC-" : "TX-SUB-") + sub.id + "-" + cycleDate)
+      : ("TX-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5));
+
+    const originTag = isAccrual
+      ? (isIncome ? "ACCRUAL_INCOME" : "ACCRUAL")
+      : (isIncome ? "INCOME_MANUAL" : "SUBSCRIPTION_MANUAL");
+
+    const tx = isIncome
+      ? {
+          ID: txId, Date: dateStr, Type: "دخل",
+          Desc: (isAccrual ? "دخل منتظر: " : "استلام راتب/دخل: ") + sub.name + " (" + cycleDate + ")",
+          Person: sub.provider || "",
+          SentAmt: 0, SentCur: sub.currency, SentAcc: "",
+          RecAmt: sub.amount, RecCur: sub.currency, RecAcc: sub.paymentAccount,
+          Fee: 0, DueDate: cycleDate, repeatDays: 3,
+          origin: originTag, accrualConfirmed: !isAccrual,
+          accrualStatus: isAccrual ? "UNCONFIRMED" : "CONFIRMED",
+          subscriptionId: sub.id, subscriptionDueDate: cycleDate,
+          confirmedAt: isAccrual ? "" : todayIso()
+        }
+      : {
+          ID: txId, Date: dateStr, Type: "مصروف",
+          Desc: (isAccrual ? "التزام مجدول: " : "سداد اشتراك: ") + sub.name + " (" + cycleDate + ")",
+          Person: sub.provider || "",
+          SentAmt: sub.amount, SentCur: sub.currency, SentAcc: sub.paymentAccount,
+          RecAmt: sub.amount, RecCur: sub.currency, RecAcc: sub.expenseAccount || "مصاريف",
+          Fee: 0, DueDate: cycleDate, repeatDays: 3,
+          origin: originTag, accrualConfirmed: !isAccrual,
+          accrualStatus: isAccrual ? "UNCONFIRMED" : "CONFIRMED",
+          subscriptionId: sub.id, subscriptionDueDate: cycleDate,
+          confirmedAt: isAccrual ? "" : todayIso()
+        };
+
     if (isAccrual) saveAccrualMeta(txId, tx);
     return tx;
   }
@@ -209,10 +243,11 @@
       }
       if (sub.processingMode === "auto_accrual") {
         let guard = 0;
+        const isInc = sub.entryKind === "income";
         while (sub.nextDueDate && sub.nextDueDate <= today && guard < MAX_CATCHUP_CYCLES) {
           const cycleDate = sub.nextDueDate;
-          if (!hasExistingCycleTx(sub.id, cycleDate)) {
-            const tx = buildExpenseTx(sub, cycleDate, true, cycleDate);
+          if (!hasExistingCycleTx(sub.id, cycleDate, isInc)) {
+            const tx = buildRecurringTx(sub, cycleDate, true, cycleDate);
             global.state.transactions.push(tx);
             syncTx("ADD_TX", tx);
             newlyAccruedCount++; changedTxs = true;
@@ -231,14 +266,13 @@
     return { newlyAccruedCount, dueManualAlerts: getDueManualAlerts(today) };
   }
 
-  function confirmManualSubscriptionPayment(subId, overridePayAcc, paidDate) {
-    const list = loadSubscriptions();
-    const sub = list.find(s => s.id === subId);
-    if (!sub || !global.state || !Array.isArray(global.state.transactions)) return { ok: false, error: "تعذر تأكيد الدفع" };
+  function confirmManualSubscriptionPayment(subId, overrideAccount, paidDate) {
+    const list = loadSubscriptions(), sub = list.find(s => s.id === subId);
+    if (!sub || !global.state || !Array.isArray(global.state.transactions)) return { ok: false, error: "تعذر التأكيد" };
     const actualDate = cleanDate(paidDate) || todayIso();
     const cycleDate = sub.nextDueDate || actualDate;
-    const payAcc = String(overridePayAcc || sub.paymentAccount || "المحفظة الرئيسية").trim();
-    const tx = buildExpenseTx({ ...sub, paymentAccount: payAcc }, actualDate, false, cycleDate);
+    const accName = String(overrideAccount || sub.paymentAccount || "المحفظة الرئيسية").trim();
+    const tx = buildRecurringTx({ ...sub, paymentAccount: accName }, actualDate, false, cycleDate);
     global.state.transactions.push(tx);
     sub.lastPaidDate = actualDate;
     sub.lastProcessedDueDate = cycleDate;
@@ -248,20 +282,22 @@
     if (typeof global.persistLocal === "function") global.persistLocal();
     if (typeof global.renderAll === "function") global.renderAll();
     syncTx("ADD_TX", tx);
-    toast("تم تأكيد دفع اشتراك «" + sub.name + "» وتحديث الدورة القادمة");
+    toast(sub.entryKind === "income"
+      ? ("تم تأكيد استلام «" + sub.name + "» وإضافته للرصيد")
+      : ("تم تأكيد دفع اشتراك «" + sub.name + "»"));
     return { ok: true, transaction: tx, subscription: sub };
   }
 
   function skipManualCycle(subId) {
     const list = loadSubscriptions(), sub = list.find(s => s.id === subId);
-    if (!sub) return { ok: false, error: "الاشتراك غير موجود" };
+    if (!sub) return { ok: false, error: "العنصر غير موجود" };
     const cDate = sub.nextDueDate || todayIso();
     sub.lastProcessedDueDate = cDate;
     sub.nextDueDate = advanceCycleDate(cDate, sub.cycle, sub.customDays);
     sub.pendingNotification = sub.nextDueDate <= todayIso();
     saveSubscriptions(list);
     if (typeof global.renderAll === "function") global.renderAll();
-    toast("تم تخطي دورة " + cDate + " لاشتراك «" + sub.name + "»");
+    toast("تم تخطي دورة " + cDate + " لـ «" + sub.name + "»");
     return { ok: true, subscription: sub };
   }
 
@@ -273,63 +309,69 @@
     sub.pendingNotification = sub.nextDueDate <= todayIso();
     saveSubscriptions(list);
     if (typeof global.renderAll === "function") global.renderAll();
-    toast("تم تأجيل اشتراك «" + sub.name + "» إلى " + cleanNew);
+    toast("تم تأجيل موعد «" + sub.name + "» إلى " + cleanNew);
     return { ok: true, subscription: sub };
   }
 
-  function confirmAccrualPayment(txId, overridePayAcc, paidDate) {
+  function confirmAccrualPayment(txId, overrideAccount, actualDate) {
     if (!global.state || !Array.isArray(global.state.transactions)) return { ok: false, error: "سجل المعاملات غير جاهز" };
     const tx = global.state.transactions.find(t => t && String(t.ID || t.id) === String(txId));
     if (!tx) return { ok: false, error: "القيد غير موجود" };
-    const actualDate = cleanDate(paidDate) || todayIso();
-    if (overridePayAcc) tx.SentAcc = String(overridePayAcc).trim();
+    const paidDate = cleanDate(actualDate) || todayIso();
+    const isIncAccrual = tx.origin === "ACCRUAL_INCOME";
+
+    if (overrideAccount) {
+      if (isIncAccrual) tx.RecAcc = String(overrideAccount).trim();
+      else tx.SentAcc = String(overrideAccount).trim();
+    }
     tx.accrualConfirmed = true;
     tx.accrualStatus = "CONFIRMED";
-    tx.confirmedAt = actualDate;
+    tx.confirmedAt = paidDate;
     saveAccrualMeta(String(tx.ID || tx.id), tx);
+
     if (tx.subscriptionId) {
       const list = loadSubscriptions(), sub = list.find(s => s.id === tx.subscriptionId);
-      if (sub) { sub.lastPaidDate = actualDate; saveSubscriptions(list); }
+      if (sub) { sub.lastPaidDate = paidDate; saveSubscriptions(list); }
     }
     if (typeof global.persistLocal === "function") global.persistLocal();
     if (typeof global.renderAll === "function") global.renderAll();
     syncTx("UPDATE_TX", tx);
-    toast("تم تأكيد الدفع الفعلي وخصمه من الحساب");
+    toast(isIncAccrual ? "تم تأكيد الاستلام الفعلي وإضافة المبلغ إلى السيولة" : "تم تأكيد الدفع الفعلي وخصمه من الحساب");
     return { ok: true, transaction: tx };
   }
 
   function createSubscription(data) {
     const list = loadSubscriptions(), sub = normalizeSubscription(data);
-    if (!sub.name || !(sub.amount > 0)) return { ok: false, error: "اسم الاشتراك والمبلغ مطلوبان" };
+    if (!sub.name || !(sub.amount > 0)) return { ok: false, error: "الاسم والمبلغ مطلوبان" };
     list.push(sub); saveSubscriptions(list);
     processDueSubscriptions();
-    toast("تمت إضافة اشتراك «" + sub.name + "»");
+    toast(sub.entryKind === "income" ? ("تمت إضافة دخل دوري «" + sub.name + "»") : ("تمت إضافة اشتراك «" + sub.name + "»"));
     return { ok: true, subscription: sub };
   }
 
   function updateSubscription(subId, patch) {
     const list = loadSubscriptions(), idx = list.findIndex(s => s.id === subId);
-    if (idx === -1) return { ok: false, error: "الاشتراك غير موجود" };
+    if (idx === -1) return { ok: false, error: "العنصر غير موجود" };
     list[idx] = normalizeSubscription({ ...list[idx], ...patch, id: subId });
     saveSubscriptions(list);
     processDueSubscriptions();
-    toast("تم تحديث اشتراك «" + list[idx].name + "»");
+    toast("تم تحديث «" + list[idx].name + "»");
     return { ok: true, subscription: list[idx] };
   }
 
   function deleteSubscription(subId) {
     saveSubscriptions(loadSubscriptions().filter(s => s.id !== subId));
     if (typeof global.renderAll === "function") global.renderAll();
-    toast("تم حذف الاشتراك");
+    toast("تم الحذف");
     return { ok: true };
   }
 
   function toggleSubscriptionActive(subId) {
     const list = loadSubscriptions(), sub = list.find(s => s.id === subId);
-    if (!sub) return { ok: false, error: "الاشتراك غير موجود" };
+    if (!sub) return { ok: false, error: "غير موجود" };
     sub.active = !sub.active; saveSubscriptions(list);
     if (sub.active) processDueSubscriptions(); else if (typeof global.renderAll === "function") global.renderAll();
-    toast(sub.active ? "تم تفعيل الاشتراك" : "تم إيقاف الاشتراك مؤقتاً");
+    toast(sub.active ? "تم التفعيل" : "تم الإيقاف مؤقتاً");
     return { ok: true, subscription: sub };
   }
 
@@ -351,7 +393,7 @@
   function getUnconfirmedAccrualTransactions() {
     if (!global.state || !Array.isArray(global.state.transactions)) return [];
     rehydrateAccrualTags(global.state.transactions);
-    return global.state.transactions.filter(t => t && t.origin === "ACCRUAL" && !t.accrualConfirmed);
+    return global.state.transactions.filter(t => t && (t.origin === "ACCRUAL" || t.origin === "ACCRUAL_INCOME") && !t.accrualConfirmed);
   }
 
   function getSummary() {
@@ -359,8 +401,8 @@
     const dueManual = getDueManualAlerts(), unconfirmed = getUnconfirmedAccrualTransactions();
     return {
       totalCount: list.length, activeCount: active.length,
-      manualModeCount: active.filter(s => s.processingMode === "manual_confirm").length,
-      autoAccrualModeCount: active.filter(s => s.processingMode === "auto_accrual").length,
+      incomeCount: active.filter(s => s.entryKind === "income").length,
+      expenseCount: active.filter(s => s.entryKind === "expense").length,
       dueManualCount: dueManual.length, unconfirmedAccrualCount: unconfirmed.length,
       dueManualAlerts: dueManual, unconfirmedAccrualTransactions: unconfirmed
     };
@@ -374,13 +416,16 @@
 
     if (sum.dueManualAlerts.length > 0) {
       html += `<div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5 mb-4">
-        <div class="text-sm font-extrabold text-amber-900">⏰ اشتراكات مستحقة بانتظار تأكيد الدفع (${sum.dueManualAlerts.length})</div>`;
+        <div class="text-sm font-extrabold text-amber-900">⏰ مواعيد مستحقة بانتظار التأكيد (${sum.dueManualAlerts.length})</div>`;
       sum.dueManualAlerts.forEach(s => {
+        const isInc = s.entryKind === "income";
         html += `<div class="bg-white rounded-xl p-3 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div><div class="font-extrabold text-slate-900 text-sm">${escHtml(s.name)} • <span class="text-indigo-700 tabular-nums">${fmtNum(s.amount)} ${escHtml(s.currency)}</span></div>
-          <div class="text-xs text-slate-500">الموعد: ${escHtml(s.nextDueDate)} • من حساب: ${escHtml(s.paymentAccount)}</div></div>
+          <div>
+            <div class="font-extrabold text-slate-900 text-sm">${isInc ? "💰 دخل دوري:" : "🧾 التزام:"} ${escHtml(s.name)} • <span class="${isInc ? "text-emerald-700" : "text-indigo-700"} tabular-nums">${fmtNum(s.amount)} ${escHtml(s.currency)}</span></div>
+            <div class="text-xs text-slate-500">الموعد: ${escHtml(s.nextDueDate)} • ${isInc ? "إلى حساب:" : "من حساب:"} ${escHtml(s.paymentAccount)}</div>
+          </div>
           <div class="flex gap-2">
-            <button type="button" onclick="MaliSubscriptions.confirmManualSubscriptionPayment('${s.id}')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg">تأكيد الدفع</button>
+            <button type="button" onclick="MaliSubscriptions.confirmManualSubscriptionPayment('${s.id}')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg">${isInc ? "تأكيد الاستلام" : "تأكيد الدفع"}</button>
             <button type="button" onclick="MaliSubscriptions.skipManualCycle('${s.id}')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg">تخطي الدورة</button>
           </div></div>`;
       });
@@ -389,42 +434,53 @@
 
     if (sum.unconfirmedAccrualTransactions.length > 0) {
       html += `<div class="bg-sky-50 border border-sky-200 rounded-2xl p-4 space-y-2.5 mb-4">
-        <div class="text-sm font-extrabold text-sky-900">📌 استحقاقات تلقائية غير مؤكدة الدفع (${sum.unconfirmedAccrualTransactions.length})</div>`;
+        <div class="text-sm font-extrabold text-sky-900">📌 قيود مجدولة بانتظار التأكيد الفعلي (${sum.unconfirmedAccrualTransactions.length})</div>`;
       sum.unconfirmedAccrualTransactions.forEach(tx => {
         const txId = String(tx.ID || tx.id);
+        const isInc = tx.origin === "ACCRUAL_INCOME";
         html += `<div class="bg-white rounded-xl p-3 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div><div class="font-extrabold text-slate-900 text-sm">${escHtml(tx.Desc || "استحقاق اشتراك")}
-            <span class="px-2 py-0.5 text-[10px] rounded-full bg-amber-100 text-amber-800">استحقاق تلقائي (غير مؤكد)</span></div>
-          <div class="text-xs text-slate-500">${escHtml(cleanDate(tx.Date))} • ${fmtNum(tx.RecAmt || tx.SentAmt)} ${escHtml(tx.RecCur || tx.SentCur)} • الحساب: ${escHtml(tx.SentAcc || "—")}</div></div>
-          <button type="button" onclick="MaliSubscriptions.confirmAccrualPayment('${txId}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shrink-0">تأكيد الدفع الفعلي</button></div>`;
+          <div>
+            <div class="font-extrabold text-slate-900 text-sm">${escHtml(tx.Desc || (isInc ? "دخل منتظر" : "التزام مجدول"))}
+              <span class="px-2 py-0.5 text-[10px] rounded-full ${isInc ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${isInc ? "دخل منتظر بانتظار الاستلام" : "التزام مجدول بانتظار الدفع"}</span></div>
+            <div class="text-xs text-slate-500">${escHtml(cleanDate(tx.Date))} • ${fmtNum(tx.RecAmt || tx.SentAmt)} ${escHtml(tx.RecCur || tx.SentCur)} • الحساب: ${escHtml(isInc ? (tx.RecAcc || "—") : (tx.SentAcc || "—"))}</div>
+          </div>
+          <button type="button" onclick="MaliSubscriptions.confirmAccrualPayment('${txId}')" class="px-3 py-1.5 ${isInc ? "bg-emerald-600 hover:bg-emerald-700" : "bg-indigo-600 hover:bg-indigo-700"} text-white text-xs font-bold rounded-lg shrink-0">${isInc ? "تأكيد الاستلام الفعلي" : "تأكيد الدفع الفعلي"}</button></div>`;
       });
       html += `</div>`;
     }
 
     if (subs.length === 0) {
-      html += `<div class="bg-white rounded-2xl p-6 border border-slate-200 text-center text-xs text-slate-400">لا توجد اشتراكات دورية مضافة بعد.</div>`;
+      html += `<div class="bg-white rounded-2xl p-6 border border-slate-200 text-center text-xs text-slate-400">لا توجد اشتراكات أو رواتب دورية مضافة بعد.</div>`;
     } else {
-      html += `<div class="grid grid-cols-1 md:grid-cols-2 gap-3">`;
+      html += `<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">`;
       subs.forEach(sub => {
+        const isInc = sub.entryKind === "income";
+        const kindBadge = isInc
+          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">دخل / راتب دوري</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">مصروف / التزام دوري</span>`;
         const modeBadge = sub.processingMode === "auto_accrual"
-          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">تسجيل تلقائي كاستحقاق</span>`
-          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">تنبيه يدوي عند الاستحقاق</span>`;
+          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">${isInc ? "قيد دخل منتظر تلقائي" : "قيد التزام مجدول تلقائي"}</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">تنبيه يدوي عند الموعد</span>`;
         const stBadge = sub.active
           ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">نشط</span>`
           : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">متوقف</span>`;
+
         html += `<div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5">
           <div class="flex items-start justify-between gap-2">
-            <div><div class="font-extrabold text-slate-900">${escHtml(sub.name)} • <span class="text-indigo-700 tabular-nums">${fmtNum(sub.amount)} ${escHtml(sub.currency)}</span></div>
-            <div class="text-[11px] text-slate-500 mt-0.5">${escHtml(CYCLE_LABELS[sub.cycle] || sub.cycle)} • القادم: <strong class="tabular-nums">${escHtml(sub.nextDueDate)}</strong></div></div>
+            <div>
+              <div class="font-extrabold text-slate-900">${escHtml(sub.name)} • <span class="${isInc ? "text-emerald-700" : "text-indigo-700"} tabular-nums">${fmtNum(sub.amount)} ${escHtml(sub.currency)}</span></div>
+              <div class="text-[11px] text-slate-500 mt-0.5">${escHtml(CYCLE_LABELS[sub.cycle] || sub.cycle)} • القادم: <strong class="tabular-nums">${escHtml(sub.nextDueDate)}</strong></div>
+            </div>
             ${stBadge}
           </div>
-          <div class="flex flex-wrap gap-1.5">${modeBadge}</div>
-          <div class="text-[11px] text-slate-500 bg-slate-50 rounded-xl p-2">الدفع من: <strong>${escHtml(sub.paymentAccount)}</strong> ← حساب المصروف: <strong>${escHtml(sub.expenseAccount)}</strong></div>
+          <div class="flex flex-wrap gap-1.5">${kindBadge} ${modeBadge}</div>
+          <div class="text-[11px] text-slate-500 bg-slate-50 rounded-xl p-2">${isInc ? `الإيداع في: <strong>${escHtml(sub.paymentAccount)}</strong>` : `الدفع من: <strong>${escHtml(sub.paymentAccount)}</strong> ← حساب: <strong>${escHtml(sub.expenseAccount)}</strong>`}</div>
           <div class="flex flex-wrap gap-2 pt-1">
             <button type="button" onclick="MaliSubscriptions.updateSubscription('${sub.id}', { processingMode: '${sub.processingMode === "manual_confirm" ? "auto_accrual" : "manual_confirm"}' })" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold rounded-lg">تبديل المعالجة</button>
             <button type="button" onclick="MaliSubscriptions.toggleSubscriptionActive('${sub.id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg">${sub.active ? "إيقاف" : "تفعيل"}</button>
             <button type="button" onclick="MaliSubscriptions.deleteSubscription('${sub.id}')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold rounded-lg mr-auto">حذف</button>
-          </div></div>`;
+          </div>
+        </div>`;
       });
       html += `</div>`;
     }
@@ -438,7 +494,7 @@
   }
 
   global.MaliSubscriptions = {
-    CYCLE_LABELS, MODE_LABELS, loadSubscriptions, saveSubscriptions, advanceCycleDate,
+    CYCLE_LABELS, loadSubscriptions, saveSubscriptions, advanceCycleDate,
     processDueSubscriptions, createSubscription, updateSubscription, deleteSubscription,
     toggleSubscriptionActive, confirmManualSubscriptionPayment, skipManualCycle,
     postponeManualCycle, confirmAccrualPayment, renameAccountReferences,

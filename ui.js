@@ -1,5 +1,5 @@
 /* ============================================================================
- * Dinari — الواجهة العصرية الذكية، الاستنتاج التلقائي، وكاشف التناقضات (ui.js)
+ * Dinari — الواجهة العصرية، إدارة العملات، الجرد السريع، الأداء والتوفير (ui.js)
  * ============================================================================ */
 (function (global) {
   "use strict";
@@ -7,12 +7,12 @@
   const $ = id => document.getElementById(id);
   const NEEDS_PERSON = ["إقراض", "اقتراض", "أمانة", "تسوية"];
   const LK = "dinari_type_learn";
-  const CK = "dinari_custom_curs";
 
   let learn = {};
   try { learn = JSON.parse(localStorage.getItem(LK) || "{}"); } catch (e) { learn = {}; }
   let manualTypeMode = false;
   let deferredInstallPrompt = null;
+  let auditDrafts = {}; // { "acc|cur": { actual: "", itemized: false, lines: [{ desc, amount, targetAccount }] } }
 
   const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
@@ -33,69 +33,121 @@
     return { id: catId, label: catId, shortLabel: catId, badgeClass: "bg-slate-100 text-slate-700 border-slate-200" };
   }
 
-  function customCurs() {
-    try {
-      const a = JSON.parse(localStorage.getItem(CK) || "[]");
-      return Array.isArray(a) ? a : [];
-    } catch (e) { return []; }
+  function defaultCur() {
+    return (global.MaliEngine && typeof global.MaliEngine.getDefaultCurrency === "function")
+      ? global.MaliEngine.getDefaultCurrency() : "DA";
   }
 
   function currencies() {
-    const s = new Set(["DA", "USDT", "EUR", "USD", ...customCurs()]);
-    (state.accounts || []).forEach(a => a && a.DefaultCur && s.add(String(a.DefaultCur).trim()));
-    (state.transactions || []).forEach(t => {
-      if (!t) return;
-      [t.SentCur, t.RecCur].forEach(c => c && s.add(String(c).trim()));
-    });
-    return [...s];
+    return (global.MaliEngine && typeof global.MaliEngine.getAllCurrencies === "function")
+      ? global.MaliEngine.getAllCurrencies() : ["DA", "USDT", "EUR", "USD"];
   }
 
-  function populateCurrencySelect(selectEl, allowNew) {
+  function populateCurrencySelect(selectEl, allowNew, fallbackToDefault) {
     if (!selectEl) return;
     const prev = selectEl.value;
     const list = currencies();
     selectEl.innerHTML = list.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("") +
       (allowNew ? '<option value="__new">＋ عملة جديدة…</option>' : "");
-    selectEl.value = [...selectEl.options].some(o => o.value === prev) ? prev : "DA";
+    const targetDef = fallbackToDefault ? defaultCur() : (prev || defaultCur());
+    selectEl.value = [...selectEl.options].some(o => o.value === prev && prev) ? prev : targetDef;
 
     if (allowNew && !selectEl.dataset.curHook) {
       selectEl.dataset.curHook = "1";
       selectEl.addEventListener("change", () => {
         if (selectEl.value !== "__new") return;
         const c = (prompt("اكتب رمز العملة الجديدة (مثل USDT أو GBP):") || "").trim().toUpperCase().replace(/\s+/g, "");
-        if (c) {
-          const l = customCurs();
-          if (!l.includes(c)) { l.push(c); localStorage.setItem(CK, JSON.stringify(l)); }
-        }
-        fillAllCurrencySelects();
+        if (c && global.MaliEngine) global.MaliEngine.addCustomCurrency(c);
+        fillAllCurrencySelects(false);
         if (c) selectEl.value = c;
         if (typeof syncRecvIfSameCur === "function") syncRecvIfSameCur();
       });
     }
   }
 
-  function fillAllCurrencySelects() {
-    populateCurrencySelect($("tx-sent-cur"), true);
-    populateCurrencySelect($("tx-rec-cur"), true);
-    populateCurrencySelect($("acc-cur"), true);
-    populateCurrencySelect($("edit-acc-cur"), true);
-    populateCurrencySelect($("sub-cur"), true);
+  function fillAllCurrencySelects(forceDefaultOnBlank) {
+    populateCurrencySelect($("tx-sent-cur"), true, forceDefaultOnBlank);
+    populateCurrencySelect($("tx-rec-cur"), true, forceDefaultOnBlank);
+    populateCurrencySelect($("acc-cur"), true, forceDefaultOnBlank);
+    populateCurrencySelect($("edit-acc-cur"), true, false);
+    populateCurrencySelect($("sub-cur"), true, forceDefaultOnBlank);
+    populateCurrencySelect($("default-currency-select"), false, true);
+    if ($("default-currency-select")) $("default-currency-select").value = defaultCur();
   }
 
-  /* ---- تثبيت التطبيق على الهاتف (PWA Installability) ---- */
+  /* ---- إدارة العملات في صفحة الإعدادات ---- */
+  function renderCurrenciesManager() {
+    const sel = $("default-currency-select");
+    const host = $("currencies-list-host");
+    if (sel) {
+      populateCurrencySelect(sel, false, true);
+      sel.value = defaultCur();
+    }
+    if (!host || !global.MaliEngine) return;
+    const def = defaultCur();
+    const list = currencies();
+    host.innerHTML = list.map(c => {
+      const usage = global.MaliEngine.checkCurrencyUsage(c);
+      const isDef = c === def;
+      return `
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-extrabold text-sm text-slate-900">${esc(c)}
+              ${isDef ? '<span class="mr-1 px-2 py-0.5 text-[10px] rounded-full bg-indigo-100 text-indigo-800">العملة الافتراضية</span>' : ""}
+            </div>
+            <div class="text-[11px] text-slate-500">${usage.inUse ? esc(usage.reasons.join(" • ")) : "غير مستخدمة حالياً — يمكن حذفها"}</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            ${!isDef ? `<button type="button" onclick="MaliUI.chooseDefaultCurrency('${esc(c)}')" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold rounded-lg">تعيين افتراضية</button>` : ""}
+            ${c !== "DA" ? `<button type="button" onclick="MaliUI.removeCurrencyAction('${esc(c)}')" class="px-2.5 py-1.5 ${usage.inUse ? "bg-slate-200 text-slate-500" : "bg-rose-50 hover:bg-rose-100 text-rose-700"} text-[11px] font-bold rounded-lg">حذف</button>` : ""}
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function chooseDefaultCurrency(cur) {
+    if (!global.MaliEngine) return;
+    const res = global.MaliEngine.setDefaultCurrency(cur);
+    if (res.ok && typeof showToast === "function") showToast(`تم تعيين ${res.currency} كعملة افتراضية`);
+  }
+
+  function addCurrencyFromSettings(e) {
+    e.preventDefault();
+    const inp = $("new-cur-input");
+    if (!inp || !global.MaliEngine) return;
+    const res = global.MaliEngine.addCustomCurrency(inp.value);
+    if (!res.ok) { if (typeof showToast === "function") showToast(res.error); return; }
+    inp.value = "";
+    fillAllCurrencySelects(false);
+    renderCurrenciesManager();
+    if (typeof showToast === "function") showToast(`تمت إضافة العملة ${res.currency}`);
+  }
+
+  function removeCurrencyAction(cur) {
+    if (!global.MaliEngine) return;
+    const res = global.MaliEngine.deleteCurrency(cur);
+    if (!res.ok) {
+      if (typeof showToast === "function") showToast(res.error);
+      return;
+    }
+    renderCurrenciesManager();
+    if (typeof showToast === "function") showToast(`تم حذف العملة ${cur}`);
+  }
+
+  /* ---- تثبيت التطبيق على الهاتف (PWA) ---- */
   function isStandaloneMode() {
     return window.matchMedia("(display-mode: standalone)").matches || Boolean(window.navigator.standalone);
   }
 
   function refreshInstallButtons() {
     const installed = isStandaloneMode();
-    ["header-install-btn", "settings-install-card", "mob-install-btn"].forEach(id => {
+    ["header-install-btn", "settings-install-card"].forEach(id => {
       const el = $(id);
       if (el) el.classList.toggle("hidden", installed);
     });
-    const txt = $("settings-install-desc");
-    if (txt) {
-      txt.textContent = deferredInstallPrompt
+    if ($("settings-install-desc")) {
+      $("settings-install-desc").textContent = deferredInstallPrompt
         ? "جهازك جاهز الآن لتثبيت التطبيق مباشرة على الشاشة الرئيسية."
         : "يمكنك تثبيت Dinari كتطبيق مستقل على أندرويد أو آيفون للعمل السريع وبدون إنترنت.";
     }
@@ -118,53 +170,36 @@
   }
 
   function openPwaGuideModal() {
-    const modal = $("pwa-install-modal");
-    if (!modal) return;
+    const modal = $("pwa-install-modal"), body = $("pwa-install-guide-body");
+    if (!modal || !body) return;
     const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    const body = $("pwa-install-guide-body");
-    if (body) {
-      body.innerHTML = isIos
-        ? `<div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs leading-relaxed space-y-2">
-             <div class="font-extrabold text-indigo-900 text-sm">التثبيت على آيفون / آيباد (iOS):</div>
-             <div>1. افتح التطبيق في متصفح <strong>Safari</strong>.</div>
-             <div>2. اضغط على زر <strong>المشاركة</strong> (المربع مع السهم للأعلى) أسفل الشاشة.</div>
-             <div>3. اختر <strong>«إضافة إلى الشاشة الرئيسية» (Add to Home Screen)</strong> ثم «إضافة».</div>
-           </div>`
-        : `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs leading-relaxed space-y-2">
-             <div class="font-extrabold text-emerald-900 text-sm">التثبيت على أندرويد (Android):</div>
-             <div>1. افتح التطبيق في متصفح <strong>Chrome</strong> (وليس داخل متصفح تيليغرام أو فيسبوك).</div>
-             <div>2. اضغط على قائمة النقاط الثلاث <strong>(⋮)</strong> أعلى المتصفح.</div>
-             <div>3. اختر <strong>«تثبيت التطبيق»</strong> أو <strong>«الإضافة إلى الشاشة الرئيسية»</strong>.</div>
-           </div>`;
-    }
+    body.innerHTML = isIos
+      ? `<div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs leading-relaxed space-y-2">
+           <div class="font-extrabold text-indigo-900 text-sm">التثبيت على آيفون / آيباد (iOS):</div>
+           <div>1. افتح الرابط في متصفح <strong>Safari</strong>.</div>
+           <div>2. اضغط زر <strong>المشاركة</strong> أسفل الشاشة.</div>
+           <div>3. اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong> ثم «إضافة».</div>
+         </div>`
+      : `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs leading-relaxed space-y-2">
+           <div class="font-extrabold text-emerald-900 text-sm">التثبيت على أندرويد (Android):</div>
+           <div>1. افتح الرابط في متصفح <strong>Chrome</strong> (خارج تيليغرام).</div>
+           <div>2. اضغط قائمة <strong>(⋮)</strong> بالأعلى.</div>
+           <div>3. اختر <strong>«تثبيت التطبيق»</strong> أو <strong>«الإضافة إلى الشاشة الرئيسية»</strong>.</div>
+         </div>`;
     modal.classList.remove("hidden");
     if (global.lucide) lucide.createIcons();
   }
 
-  function closePwaGuideModal() {
-    if ($("pwa-install-modal")) $("pwa-install-modal").classList.add("hidden");
-  }
+  function closePwaGuideModal() { if ($("pwa-install-modal")) $("pwa-install-modal").classList.add("hidden"); }
 
-  window.addEventListener("beforeinstallprompt", e => {
-    e.preventDefault();
-    deferredInstallPrompt = e;
-    refreshInstallButtons();
-  });
-  window.addEventListener("appinstalled", () => {
-    deferredInstallPrompt = null;
-    refreshInstallButtons();
-    if (typeof showToast === "function") showToast("تم تثبيت Dinari على جهازك بنجاح");
-  });
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstallPrompt = e; refreshInstallButtons(); });
+  window.addEventListener("appinstalled", () => { deferredInstallPrompt = null; refreshInstallButtons(); if (typeof showToast === "function") showToast("تم تثبيت Dinari على جهازك"); });
 
-  /* ---- نقل بطاقة الربط السحابي (cloud.js) تلقائياً إلى تبويب الإعدادات ---- */
+  /* ---- نقل بطاقة السحابة إلى تبويب الإعدادات ---- */
   function relocateCloudCardToSettings() {
-    const card = $("cloud-card");
-    const settingsHost = $("cloud-host-settings");
-    if (card && settingsHost && card.parentElement !== settingsHost) {
-      settingsHost.prepend(card);
-    }
+    const card = $("cloud-card"), settingsHost = $("cloud-host-settings");
+    if (card && settingsHost && card.parentElement !== settingsHost) settingsHost.prepend(card);
   }
-
   const origUpdateDevUI = global.updateDeviceAndEmailUI;
   global.updateDeviceAndEmailUI = function () {
     const r = typeof origUpdateDevUI === "function" ? origUpdateDevUI.apply(this, arguments) : undefined;
@@ -172,13 +207,11 @@
     return r;
   };
 
-  /* ---- الاستنتاج التلقائي الذكي لنوع المعاملة + كاشف التناقضات ---- */
+  /* ---- الاستنتاج التلقائي الذكي وكاشف التناقضات ---- */
   function inferTxType() {
     const s = $("tx-sent-acc") ? $("tx-sent-acc").value : "";
     const r = $("tx-rec-acc") ? $("tx-rec-acc").value : "";
-    const sCat = s ? getCat(s) : "";
-    const rCat = r ? getCat(r) : "";
-
+    const sCat = s ? getCat(s) : "", rCat = r ? getCat(r) : "";
     if (rCat === "receivable") return "إقراض";
     if (sCat === "receivable" && rCat === "liquid") return "تسوية";
     if (sCat === "payable" && rCat !== "payable") return "اقتراض";
@@ -200,8 +233,7 @@
     if (!t) return;
     if (lbl) lbl.textContent = t.value;
     if (wrap) wrap.classList.toggle("hidden", !manualTypeMode);
-    const btn = $("tx-toggle-type-btn");
-    if (btn) btn.textContent = manualTypeMode ? "إخفاء" : "تغيير";
+    if ($("tx-toggle-type-btn")) $("tx-toggle-type-btn").textContent = manualTypeMode ? "إخفاء" : "تغيير";
   }
 
   function checkTxConflict() {
@@ -211,28 +243,19 @@
     const s = $("tx-sent-acc") ? $("tx-sent-acc").value : "";
     const r = $("tx-rec-acc") ? $("tx-rec-acc").value : "";
     const conflict = global.MaliEngine.detectTransactionConflict(t, s, r);
-    if (!conflict) {
-      box.classList.add("hidden");
-      return;
-    }
+    if (!conflict) { box.classList.add("hidden"); return; }
     $("tx-conflict-msg").textContent = conflict.message;
-    const b1 = $("tx-conflict-fix-type");
-    const b2 = $("tx-conflict-fix-acc");
+    const b1 = $("tx-conflict-fix-type"), b2 = $("tx-conflict-fix-acc");
     b1.textContent = "(1) " + conflict.fixTypeLabel;
     b1.onclick = () => {
       $("tx-type").value = conflict.suggestedType;
       manualTypeMode = false;
-      updateAutoTypeBadge();
-      layoutTxForm();
-      checkTxConflict();
+      updateAutoTypeBadge(); layoutTxForm(); checkTxConflict();
     };
     b2.textContent = "(2) " + conflict.fixAccountLabel;
     b2.onclick = () => {
       const res = global.MaliEngine.renameOrReclassifyAccount(conflict.targetAccount, { Category: conflict.suggestedAccCategory });
-      if (res.ok) {
-        if (typeof showToast === "function") showToast(`تم تحديث تصنيف «${conflict.targetAccount}»`);
-        checkTxConflict();
-      }
+      if (res.ok) { if (typeof showToast === "function") showToast(`تم تحديث تصنيف «${conflict.targetAccount}»`); checkTxConflict(); }
     };
     box.classList.remove("hidden");
   }
@@ -250,11 +273,14 @@
     if (!t) return;
     const isEdit = !!($("tx-edit-id") && $("tx-edit-id").value);
     manualTypeMode = isEdit;
-    if (!isEdit) t.value = inferTxType();
-    fillAllCurrencySelects();
-    updateAutoTypeBadge();
-    layoutTxForm();
-    checkTxConflict();
+    if (!isEdit) {
+      t.value = inferTxType();
+      const def = defaultCur();
+      if ($("tx-sent-cur")) $("tx-sent-cur").value = def;
+      if ($("tx-rec-cur")) $("tx-rec-cur").value = def;
+    }
+    fillAllCurrencySelects(!isEdit);
+    updateAutoTypeBadge(); layoutTxForm(); checkTxConflict();
   }
 
   function initTxSmartForm() {
@@ -263,10 +289,7 @@
     [...t.options].forEach(o => { if (o.value.includes("أليكسبراس")) o.remove(); });
     if ($("tx-desc")) $("tx-desc").removeAttribute("required");
     if ($("tx-toggle-type-btn")) {
-      $("tx-toggle-type-btn").addEventListener("click", () => {
-        manualTypeMode = !manualTypeMode;
-        updateAutoTypeBadge();
-      });
+      $("tx-toggle-type-btn").addEventListener("click", () => { manualTypeMode = !manualTypeMode; updateAutoTypeBadge(); });
     }
     t.addEventListener("change", () => {
       manualTypeMode = true;
@@ -274,28 +297,13 @@
         learn[$("tx-sent-acc").value + ">" + $("tx-rec-acc").value] = t.value;
         localStorage.setItem(LK, JSON.stringify(learn));
       }
-      updateAutoTypeBadge();
-      layoutTxForm();
-      checkTxConflict();
+      updateAutoTypeBadge(); layoutTxForm(); checkTxConflict();
     });
     ["tx-sent-acc", "tx-rec-acc"].forEach(i => {
-      if ($(i)) {
-        $(i).addEventListener("change", () => {
-          if (!manualTypeMode) t.value = inferTxType();
-          updateAutoTypeBadge();
-          layoutTxForm();
-          checkTxConflict();
-        });
-      }
+      if ($(i)) $(i).addEventListener("change", () => { if (!manualTypeMode) t.value = inferTxType(); updateAutoTypeBadge(); layoutTxForm(); checkTxConflict(); });
     });
     ["tx-sent-amt", "tx-rec-amt"].forEach(i => {
-      if ($(i)) {
-        $(i).addEventListener("input", () => {
-          if (!manualTypeMode) t.value = inferTxType();
-          updateAutoTypeBadge();
-          layoutTxForm();
-        });
-      }
+      if ($(i)) $(i).addEventListener("input", () => { if (!manualTypeMode) t.value = inferTxType(); updateAutoTypeBadge(); layoutTxForm(); });
     });
     if ($("tx-form")) {
       $("tx-form").addEventListener("submit", () => {
@@ -305,32 +313,22 @@
         }
       }, true);
     }
-
     const origOpen = global.openModal;
     if (typeof origOpen === "function") {
-      global.openModal = function () {
-        const res = origOpen.apply(this, arguments);
-        setTimeout(refreshTxModal, 20);
-        return res;
-      };
+      global.openModal = function () { const r = origOpen.apply(this, arguments); setTimeout(refreshTxModal, 20); return r; };
     }
     const origEdit = global.openEditTransaction;
     if (typeof origEdit === "function") {
       global.openEditTransaction = function () {
-        fillAllCurrencySelects();
-        const res = origEdit.apply(this, arguments);
-        setTimeout(() => {
-          manualTypeMode = true;
-          updateAutoTypeBadge();
-          layoutTxForm();
-          checkTxConflict();
-        }, 20);
-        return res;
+        fillAllCurrencySelects(false);
+        const r = origEdit.apply(this, arguments);
+        setTimeout(() => { manualTypeMode = true; updateAutoTypeBadge(); layoutTxForm(); checkTxConflict(); }, 20);
+        return r;
       };
     }
   }
 
-  /* ---- تصحيح عجز السيولة بضغطة زر ---- */
+  /* ---- تصحيح عجز السيولة ---- */
   function openFixDeficitAsDebt(accName, cur, amount) {
     if (typeof closeLiquidityModal === "function") closeLiquidityModal();
     if (typeof openModal === "function") openModal();
@@ -345,9 +343,7 @@
       if ($("tx-type")) $("tx-type").value = "اقتراض";
       if ($("tx-desc")) $("tx-desc").value = `تغطية عجز ${accName} (دين علينا)`;
       manualTypeMode = true;
-      updateAutoTypeBadge();
-      layoutTxForm();
-      checkTxConflict();
+      updateAutoTypeBadge(); layoutTxForm(); checkTxConflict();
     }, 40);
   }
 
@@ -362,7 +358,7 @@
     }, 30);
   }
 
-  /* ---- مشاركة ونسخ كشف الحساب عبر واتساب ---- */
+  /* ---- مشاركة واتساب ---- */
   function phoneOf(name) {
     const c = (state.peopleContacts || []).find(x => String(x.Name || "").trim() === String(name || "").trim());
     let p = String((c && c.Phone) || "").replace(/[^\d+]/g, "");
@@ -373,15 +369,10 @@
   }
 
   function copyTextFallback(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).catch(() => {});
-      return;
-    }
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).catch(() => {}); return; }
     const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.cssText = "position:fixed;opacity:0;left:-9999px";
-    document.body.appendChild(ta);
-    ta.select();
+    ta.value = text; ta.style.cssText = "position:fixed;opacity:0;left:-9999px";
+    document.body.appendChild(ta); ta.select();
     try { document.execCommand("copy"); } catch (e) {}
     ta.remove();
   }
@@ -390,21 +381,16 @@
     const target = String(targetName || "").trim();
     if (!target) return;
     const text = global.MaliEngine && typeof global.MaliEngine.buildCustomerStatementText === "function"
-      ? global.MaliEngine.buildCustomerStatementText(target, global.lastEngineResult)
-      : ("كشف حساب: " + target);
+      ? global.MaliEngine.buildCustomerStatementText(target, global.lastEngineResult) : ("كشف حساب: " + target);
     copyTextFallback(text);
     const phone = phoneOf(target);
-    const waUrl = phone
-      ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
-      : `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(waUrl, "_blank", "noopener");
+    window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
     if (typeof showToast === "function") showToast("تم نسخ كشف الحساب وفتح واتساب");
   }
 
-  /* ---- دليل التصنيفات (؟) وتعديل الحسابات ---- */
+  /* ---- دليل التصنيفات وتعديل الحساب ---- */
   function openCategoriesHelpModal() {
-    const modal = $("categories-help-modal");
-    const body = $("categories-help-body");
+    const modal = $("categories-help-modal"), body = $("categories-help-body");
     if (!modal || !body) return;
     const cats = (global.MaliEngine && global.MaliEngine.ACCOUNT_CATEGORIES) || [];
     body.innerHTML = cats.map(c => `
@@ -414,57 +400,285 @@
           <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/80">${esc(c.shortLabel)}</span>
         </div>
         <p class="text-xs leading-relaxed">${esc(c.summary)}</p>
-        <div class="text-[11px] font-bold">كيف يؤثر على حساباتك؟ <span class="font-normal">${esc(c.impact)}</span></div>
+        <div class="text-[11px] font-bold">كيف يؤثر؟ <span class="font-normal">${esc(c.impact)}</span></div>
         <div class="text-[11px]"><strong>أمثلة:</strong> ${esc(c.examples)}</div>
-      </div>
-    `).join("");
+      </div>`).join("");
     modal.classList.remove("hidden");
     if (global.lucide) lucide.createIcons();
   }
-
-  function closeCategoriesHelpModal() {
-    if ($("categories-help-modal")) $("categories-help-modal").classList.add("hidden");
-  }
+  function closeCategoriesHelpModal() { if ($("categories-help-modal")) $("categories-help-modal").classList.add("hidden"); }
 
   function openEditAccountModal(accName) {
     const clean = String(accName || "").trim();
-    const acc = (state.accounts || []).find(a => a && String(a.Name).trim() === clean) || {
-      Name: clean, Category: getCat(clean), DefaultCur: "DA"
-    };
-    fillAllCurrencySelects();
+    const acc = (state.accounts || []).find(a => a && String(a.Name).trim() === clean) || { Name: clean, Category: getCat(clean), DefaultCur: defaultCur() };
+    fillAllCurrencySelects(false);
     $("edit-acc-old-name").value = clean;
     $("edit-acc-name").value = acc.Name || clean;
     const catVal = getCat(acc.Name || clean);
     $("edit-acc-cat").value = ["liquid", "trade", "receivable", "payable", "expense"].includes(catVal) ? catVal : "liquid";
-    if ($("edit-acc-cur")) $("edit-acc-cur").value = acc.DefaultCur || "DA";
+    if ($("edit-acc-cur")) $("edit-acc-cur").value = acc.DefaultCur || defaultCur();
     $("edit-account-modal").classList.remove("hidden");
     if (global.lucide) lucide.createIcons();
   }
-
-  function closeEditAccountModal() {
-    if ($("edit-account-modal")) $("edit-account-modal").classList.add("hidden");
-  }
+  function closeEditAccountModal() { if ($("edit-account-modal")) $("edit-account-modal").classList.add("hidden"); }
 
   function saveEditAccount(e) {
     e.preventDefault();
-    const oldName = $("edit-acc-old-name").value;
-    const newName = $("edit-acc-name").value.trim();
-    const newCat = $("edit-acc-cat").value;
-    const newCur = $("edit-acc-cur").value;
     if (!global.MaliEngine) return;
-    const res = global.MaliEngine.renameOrReclassifyAccount(oldName, { Name: newName, Category: newCat, DefaultCur: newCur });
-    if (!res.ok) {
-      if (typeof showToast === "function") showToast(res.error || "تعذر التحديث");
-      return;
-    }
+    const res = global.MaliEngine.renameOrReclassifyAccount($("edit-acc-old-name").value, {
+      Name: $("edit-acc-name").value.trim(), Category: $("edit-acc-cat").value, DefaultCur: $("edit-acc-cur").value
+    });
+    if (!res.ok) { if (typeof showToast === "function") showToast(res.error || "تعذر التحديث"); return; }
     closeEditAccountModal();
     if (typeof showToast === "function") showToast("تم تحديث الحساب وإعادة الحساب");
   }
 
-  /* ---- شارات التقييم المبسطة ---- */
+  /* ---- أداة الجرد السريع وتسوية الفروقات ---- */
+  function renderAuditTab() {
+    const host = $("audit-rows-host");
+    if (!host || !global.MaliEngine) return;
+    const cfg = global.MaliEngine.getAuditConfig();
+    if ($("audit-rem-enabled")) $("audit-rem-enabled").checked = cfg.enabled;
+    if ($("audit-rem-days")) $("audit-rem-days").value = cfg.intervalDays;
+    if ($("audit-rem-next")) $("audit-rem-next").value = cfg.nextAuditDate;
+    if ($("audit-last-label")) $("audit-last-label").textContent = cfg.lastAuditDate || "لم يُنفذ جرد بعد";
+
+    const items = global.MaliEngine.buildReconciliationItems(global.lastEngineResult);
+    const expenseAccs = (state.accounts || []).filter(a => getCat(a.Name) === "expense");
+    const expOptions = (expenseAccs.length ? expenseAccs : [{ Name: "مصاريف" }]).map(a => `<option value="${esc(a.Name)}">${esc(a.Name)}</option>`).join("");
+
+    if (items.length === 0) {
+      host.innerHTML = '<div class="bg-white rounded-2xl p-6 border border-slate-200 text-center text-xs text-slate-400">لا توجد حسابات سيولة مسجلة.</div>';
+      return;
+    }
+
+    host.innerHTML = items.map(it => {
+      const k = it.account + "|" + it.currency;
+      const draft = auditDrafts[k] || { actual: "", itemized: false, lines: [] };
+      const hasInput = draft.actual !== "" && !isNaN(Number(draft.actual));
+      const actualNum = hasInput ? Number(draft.actual) : it.bookBalance;
+      const diff = Math.round((actualNum - it.bookBalance) * 100) / 100;
+      const absDiff = Math.abs(diff);
+
+      let statusHtml = '<span class="text-xs font-bold text-slate-400">أدخل الرصيد الفعلي الموجود لديك الآن</span>';
+      if (hasInput) {
+        if (Math.abs(diff) <= 0.001) statusHtml = '<span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold">مطابق 100% ✓</span>';
+        else if (diff < 0) statusHtml = `<span class="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-extrabold">نقص (مصروفات غير مسجلة): ${fmt(absDiff)} ${esc(it.currency)}</span>`;
+        else statusHtml = `<span class="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-extrabold">زيادة (دخل غير مسجل): +${fmt(absDiff)} ${esc(it.currency)}</span>`;
+      }
+
+      const linesSum = (draft.lines || []).reduce((s, l) => s + (Number(l.amount) || 0), 0);
+      const remainingToDistribute = Math.round((absDiff - linesSum) * 100) / 100;
+
+      return `
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+            <div class="md:col-span-4">
+              <div class="font-extrabold text-slate-900">${esc(it.account)} <span class="text-xs text-slate-500">(${esc(it.currency)})</span></div>
+              <div class="text-xs text-slate-500 mt-0.5">الرصيد المسجل في النظام: <strong class="text-slate-800 tabular-nums">${fmt(it.bookBalance)} ${esc(it.currency)}</strong></div>
+            </div>
+            <div class="md:col-span-4">
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">الرصيد الفعلي الموجود الآن:</label>
+              <input type="number" step="0.01" value="${esc(draft.actual)}" oninput="MaliAuditUI.onActualChange('${esc(k).replace(/'/g, "\\'")}', this.value)" placeholder="${it.bookBalance}" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl tabular-nums font-bold">
+            </div>
+            <div class="md:col-span-4 text-left md:text-right">${statusHtml}</div>
+          </div>
+
+          ${hasInput && absDiff > 0.001 ? `
+            <div class="pt-2 border-t border-slate-100 flex flex-wrap gap-2">
+              <button type="button" onclick="MaliAuditUI.applyLumpSum('${esc(it.account).replace(/'/g, "\\'")}', '${esc(it.currency)}', ${diff})" class="px-3.5 py-2 ${diff < 0 ? "bg-rose-600 hover:bg-rose-700" : "bg-emerald-600 hover:bg-emerald-700"} text-white text-xs font-bold rounded-xl transition">
+                ${diff < 0 ? `تسجيل الفرق (${fmt(absDiff)}) كمصاريف الشهر` : `تسجيل الفرق (+${fmt(absDiff)}) كدخل عام`}
+              </button>
+              <button type="button" onclick="MaliAuditUI.toggleItemize('${esc(k).replace(/'/g, "\\'")}', ${absDiff})" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold rounded-xl transition">
+                ${draft.itemized ? "إخفاء التفصيل" : "تفصيل الفرق على بنود (أكل، نقل، مشتريات...)"}
+              </button>
+            </div>
+          ` : ""}
+
+          ${hasInput && absDiff > 0.001 && draft.itemized ? `
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-extrabold text-slate-800">توزيع الفرق (${fmt(absDiff)} ${esc(it.currency)})</span>
+                <span class="font-bold ${Math.abs(remainingToDistribute) < 0.01 ? "text-emerald-700" : "text-amber-700"}">المتبقي للتوزيع: ${fmt(remainingToDistribute)} ${esc(it.currency)}</span>
+              </div>
+              <div class="space-y-2">
+                ${(draft.lines || []).map((ln, li) => `
+                  <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <input type="text" value="${esc(ln.desc)}" oninput="MaliAuditUI.updateLine('${esc(k).replace(/'/g, "\\'")}', ${li}, 'desc', this.value)" placeholder="البند (مثلاً: أكل، نقل، مشتريات)" class="sm:col-span-5 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg">
+                    <input type="number" step="0.01" value="${esc(ln.amount)}" oninput="MaliAuditUI.updateLine('${esc(k).replace(/'/g, "\\'")}', ${li}, 'amount', this.value)" placeholder="المبلغ" class="sm:col-span-3 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg tabular-nums">
+                    ${diff < 0 ? `<select onchange="MaliAuditUI.updateLine('${esc(k).replace(/'/g, "\\'")}', ${li}, 'targetAccount', this.value)" class="sm:col-span-3 px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg">${expOptions}</select>` : '<div class="sm:col-span-3 text-[11px] text-emerald-700 self-center font-bold">إضافة دخل</div>'}
+                    <button type="button" onclick="MaliAuditUI.removeLine('${esc(k).replace(/'/g, "\\'")}', ${li})" class="sm:col-span-1 text-rose-600 font-bold text-xs">✕</button>
+                  </div>
+                `).join("")}
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button type="button" onclick="MaliAuditUI.addLine('${esc(k).replace(/'/g, "\\'")}')" class="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 text-xs font-bold rounded-lg">+ إضافة بند</button>
+                <button type="button" onclick="MaliAuditUI.applyItemized('${esc(it.account).replace(/'/g, "\\'")}', '${esc(it.currency)}', ${diff})" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg mr-auto">اعتماد وتوليد البنود</button>
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }).join("");
+  }
+
+  global.MaliAuditUI = {
+    onActualChange(k, val) {
+      if (!auditDrafts[k]) auditDrafts[k] = { actual: "", itemized: false, lines: [] };
+      auditDrafts[k].actual = val;
+      renderAuditTab();
+    },
+    toggleItemize(k, absDiff) {
+      if (!auditDrafts[k]) auditDrafts[k] = { actual: "", itemized: false, lines: [] };
+      auditDrafts[k].itemized = !auditDrafts[k].itemized;
+      if (auditDrafts[k].itemized && (!auditDrafts[k].lines || auditDrafts[k].lines.length === 0)) {
+        auditDrafts[k].lines = [
+          { desc: "أكل ومستلزمات", amount: Math.round((absDiff / 2) * 100) / 100, targetAccount: "مصاريف" },
+          { desc: "نقل ومشتريات", amount: Math.round((absDiff - Math.round((absDiff / 2) * 100) / 100) * 100) / 100, targetAccount: "مصاريف" }
+        ];
+      }
+      renderAuditTab();
+    },
+    addLine(k) {
+      if (!auditDrafts[k]) return;
+      auditDrafts[k].lines.push({ desc: "", amount: "", targetAccount: "مصاريف" });
+      renderAuditTab();
+    },
+    updateLine(k, idx, field, val) {
+      if (!auditDrafts[k] || !auditDrafts[k].lines[idx]) return;
+      auditDrafts[k].lines[idx][field] = val;
+      if (field === "amount") renderAuditTab();
+    },
+    removeLine(k, idx) {
+      if (!auditDrafts[k]) return;
+      auditDrafts[k].lines.splice(idx, 1);
+      renderAuditTab();
+    },
+    applyLumpSum(acc, cur, diff) {
+      if (!global.MaliEngine) return;
+      const res = global.MaliEngine.applyReconciliationEntries([{ account: acc, currency: cur, diff }]);
+      if (res.ok) {
+        delete auditDrafts[acc + "|" + cur];
+        if (typeof showToast === "function") showToast(`تمت تسوية ${acc} وتطابق الرصيد 100%`);
+        renderAuditTab();
+      }
+    },
+    applyItemized(acc, cur, diff) {
+      const k = acc + "|" + cur, draft = auditDrafts[k];
+      if (!draft || !global.MaliEngine) return;
+      const validLines = (draft.lines || []).filter(l => Number(l.amount) > 0 && String(l.desc || "").trim());
+      if (validLines.length === 0) { if (typeof showToast === "function") showToast("أدخل بنداً واحداً ومبلغه على الأقل"); return; }
+      const res = global.MaliEngine.applyReconciliationEntries([{ account: acc, currency: cur, diff, lines: validLines }]);
+      if (res.ok) {
+        delete auditDrafts[k];
+        if (typeof showToast === "function") showToast(`تم توليد ${res.count} بند وتطابق الرصيد 100%`);
+        renderAuditTab();
+      }
+    },
+    saveSettings(e) {
+      e.preventDefault();
+      if (!global.MaliEngine) return;
+      global.MaliEngine.saveAuditConfig({
+        enabled: $("audit-rem-enabled").checked,
+        intervalDays: parseInt($("audit-rem-days").value, 10) || 14,
+        nextAuditDate: $("audit-rem-next").value
+      });
+      if (typeof showToast === "function") showToast("تم حفظ إعدادات التذكير الدوري بالجرد");
+      if (typeof renderAll === "function") renderAll();
+    }
+  };
+
+  /* ---- صفحة الأداء والتوفير ---- */
+  function renderPerformanceTab(engine) {
+    const perf = (engine && engine.performanceReport) || {};
+    const inc = perf.currentIncomeDA || 0, exp = perf.currentExpenseDA || 0;
+    const sav = perf.currentSavingsDA || 0, rate = perf.currentSavingsRatePct || 0;
+
+    if ($("perf-inc")) $("perf-inc").textContent = `${fmt(inc)} دج`;
+    if ($("perf-exp")) $("perf-exp").textContent = `${fmt(exp)} دج`;
+    if ($("perf-sav")) {
+      $("perf-sav").textContent = `${sav >= 0 ? "+" : ""}${fmt(sav)} دج`;
+      $("perf-sav").className = `text-xl font-black mt-1 tabular-nums ${sav >= 0 ? "text-emerald-600" : "text-rose-600"}`;
+    }
+    if ($("perf-rate-badge")) {
+      $("perf-rate-badge").textContent = `نسبة التوفير: ${rate}%`;
+      $("perf-rate-badge").className = `px-3 py-1 rounded-full text-xs font-extrabold ${rate >= 20 ? "bg-emerald-100 text-emerald-800" : (rate >= 0 ? "bg-amber-100 text-amber-800" : "bg-rose-100 text-rose-800")}`;
+    }
+    if ($("perf-savings-bar")) {
+      const clamped = Math.max(0, Math.min(100, rate));
+      $("perf-savings-bar").style.width = clamped + "%";
+    }
+
+    const alertBox = $("perf-overspend-alert");
+    if (alertBox) {
+      if (perf.isOverspending) {
+        alertBox.className = "p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 font-bold";
+        alertBox.textContent = `⚠️ تنبيه: مصاريف هذا الشهر (${fmt(exp)} دج) تجاوزت متوسط الأشهر السابقة (${fmt(perf.previousMonthsAvgExpenseDA)} دج) بنسبة +${perf.overspendPct}%!`;
+      } else if (perf.previousMonthsAvgExpenseDA > 0) {
+        alertBox.className = "p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-bold";
+        alertBox.textContent = `✅ ممتاز: مصاريف هذا الشهر ضمن أو أقل من متوسط الأشهر السابقة (${fmt(perf.previousMonthsAvgExpenseDA)} دج).`;
+      } else {
+        alertBox.className = "p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600";
+        alertBox.textContent = "سيظهر هنا تنبيه ذكي لمقارنة مصاريفك مع متوسط الأشهر السابقة فور تراكم بيانات شهرين فأكثر.";
+      }
+    }
+
+    const topHost = $("perf-top-expenses");
+    if (topHost) {
+      const items = perf.topExpenses || [];
+      topHost.innerHTML = items.length
+        ? items.map(it => `
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-bold text-slate-800">${esc(it.label)}</span>
+                <span class="font-extrabold tabular-nums text-slate-900">${fmt(it.amountDA)} دج <span class="text-slate-400">(${it.sharePct}%)</span></span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full bg-indigo-500 rounded-full" style="width:${Math.min(100, it.sharePct)}%"></div>
+              </div>
+            </div>`).join("")
+        : '<p class="text-xs text-slate-400 text-center py-6">لا توجد مصاريف مؤكدة خلال هذا الشهر.</p>';
+    }
+
+    if ($("perf-trade-profit")) $("perf-trade-profit").textContent = `${fmt(engine.totalTradeProfitDA || 0)} دج`;
+    if ($("perf-fx-profit")) $("perf-fx-profit").textContent = `${fmt(engine.totalFxGainDA || 0)} دج`;
+    if ($("perf-trade-stock")) $("perf-trade-stock").textContent = `${fmt(engine.totalTradeCostDA || 0)} دج`;
+
+    const chartHost = $("perf-monthly-chart");
+    if (chartHost) {
+      const series = (perf.monthlySeries || []).slice(-6);
+      if (series.length === 0) {
+        chartHost.innerHTML = '<p class="text-xs text-slate-400 text-center py-8">لا توجد بيانات شهرية كافية للرسم البياني بعد.</p>';
+      } else {
+        const maxVal = Math.max(1, ...series.map(m => Math.max(m.incomeDA, m.expensesDA, m.liquidDA)));
+        chartHost.innerHTML = series.map(m => {
+          const incW = Math.round((m.incomeDA / maxVal) * 100);
+          const expW = Math.round((m.expensesDA / maxVal) * 100);
+          const liqW = Math.round((Math.max(0, m.liquidDA) / maxVal) * 100);
+          return `
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 space-y-2">
+              <div class="flex items-center justify-between text-xs font-extrabold text-slate-800">
+                <span>شهر ${esc(m.month)}</span>
+                <span class="tabular-nums text-indigo-700">السيولة: ${fmt(m.liquidDA)} دج</span>
+              </div>
+              <div class="space-y-1 text-[11px]">
+                <div class="flex items-center gap-2"><span class="w-14 text-emerald-700 font-bold">الدخل</span><div class="flex-1 h-2 bg-white rounded-full overflow-hidden"><div class="h-full bg-emerald-500 rounded-full" style="width:${incW}%"></div></div><span class="w-24 text-left tabular-nums font-bold">${fmt(m.incomeDA)}</span></div>
+                <div class="flex items-center gap-2"><span class="w-14 text-rose-700 font-bold">المصروف</span><div class="flex-1 h-2 bg-white rounded-full overflow-hidden"><div class="h-full bg-rose-500 rounded-full" style="width:${expW}%"></div></div><span class="w-24 text-left tabular-nums font-bold">${fmt(m.expensesDA)}</span></div>
+                <div class="flex items-center gap-2"><span class="w-14 text-indigo-700 font-bold">السيولة</span><div class="flex-1 h-2 bg-white rounded-full overflow-hidden"><div class="h-full bg-indigo-500 rounded-full" style="width:${liqW}%"></div></div><span class="w-24 text-left tabular-nums font-bold">${fmt(m.liquidDA)}</span></div>
+              </div>
+            </div>`;
+        }).join("");
+      }
+    }
+  }
+
+  /* ---- شارات المعاملات وتحديث لوحة الرئيسية ---- */
   function valuationBadgeHtml(t) {
     if (t.origin === "ACCRUAL" && !t.accrualConfirmed) {
       return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-amber-100 text-amber-900 border border-amber-200">التزام مجدول بانتظار الدفع</span>';
+    }
+    if (t.origin === "ACCRUAL_INCOME" && !t.accrualConfirmed) {
+      return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200">دخل منتظر بانتظار الاستلام</span>';
     }
     if (t.valuationStatus === "PENDING_DEBT" || t.pendingReval) {
       return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-rose-50 text-rose-700 border border-rose-200">معلّق بالدين</span>';
@@ -475,7 +689,6 @@
     return '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-50 text-indigo-700">' + esc(t.valuationLabel || "مكتمل") + '</span>';
   }
 
-  /* ---- ترقية الرئيسية + تنبيه عجز السيولة ---- */
   const origRenderDashboard = global.renderDashboard;
   global.renderDashboard = function (engine) {
     if (typeof origRenderDashboard === "function") origRenderDashboard(engine);
@@ -485,14 +698,12 @@
       oldGrid.classList.add("hidden");
       let g = $("dyn-liq");
       if (!g) {
-        g = document.createElement("div");
-        g.id = "dyn-liq";
-        g.className = "grid grid-cols-1 sm:grid-cols-3 gap-4";
+        g = document.createElement("div"); g.id = "dyn-liq"; g.className = "grid grid-cols-1 sm:grid-cols-3 gap-4";
         oldGrid.parentNode.insertBefore(g, oldGrid);
       }
       const list = currencies()
         .map(c => ({ c, t: getLiquidityByCurrency(c, engine.balances).total }))
-        .filter(x => x.c === "DA" || Math.abs(x.t) > 0.0001);
+        .filter(x => x.c === defaultCur() || x.c === "DA" || Math.abs(x.t) > 0.0001);
       g.innerHTML = list.map(x => `
         <button type="button" onclick="openLiquidityBreakdown('${esc(x.c)}')" class="text-right bg-white hover:border-indigo-300 rounded-2xl p-5 border border-slate-200 shadow-sm active:scale-[.98] transition">
           <div class="flex items-center justify-between mb-1.5">
@@ -501,17 +712,13 @@
           </div>
           <div class="text-3xl font-black tabular-nums ${x.t < 0 ? "text-rose-600" : "text-slate-900"}">${fmt(x.t)} <span class="text-base font-bold text-slate-500">${esc(x.c)}</span></div>
           <div class="text-[11px] text-slate-400 mt-1">الأموال الجاهزة في المحافظ والصناديق</div>
-        </button>
-      `).join("");
+        </button>`).join("");
     }
 
-    // تنبيه ذكي عند وجود أي رصيد سيولة سالب
-    const defAlert = $("dash-deficit-alert");
-    const deficits = (engine && engine.liquidDeficits) || [];
+    const defAlert = $("dash-deficit-alert"), deficits = (engine && engine.liquidDeficits) || [];
     if (defAlert) {
-      if (deficits.length === 0) {
-        defAlert.classList.add("hidden");
-      } else {
+      if (deficits.length === 0) defAlert.classList.add("hidden");
+      else {
         defAlert.classList.remove("hidden");
         defAlert.innerHTML = deficits.map(d => `
           <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -523,17 +730,17 @@
               <button type="button" onclick="MaliUI.openFixDeficitAsDebt('${esc(d.account).replace(/'/g, "\\'")}', '${esc(d.currency)}', ${d.deficitAmount})" class="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl">تسجيل كـ (دين علينا)</button>
               <button type="button" onclick="MaliUI.openFixDeficitAsOpening('${esc(d.account).replace(/'/g, "\\'")}', '${esc(d.currency)}', ${d.deficitAmount})" class="px-3 py-2 bg-white hover:bg-slate-50 text-rose-800 border border-rose-300 text-xs font-bold rounded-xl">إضافة رصيد افتتاحي</button>
             </div>
-          </div>
-        `).join("");
+          </div>`).join("");
       }
     }
 
-    if ($("dash-month-exp") && engine.monthlyExpenses) {
-      $("dash-month-exp").innerHTML = `${fmt(engine.monthlyExpenses.currentConfirmedDA)} <span class="text-xs font-bold">دج</span>`;
+    const auditAlert = $("dash-audit-alert");
+    if (auditAlert && global.MaliEngine) {
+      auditAlert.classList.toggle("hidden", !global.MaliEngine.isAuditDue());
     }
-    if ($("dash-month-accrual") && engine.monthlyExpenses) {
-      $("dash-month-accrual").innerHTML = `${fmt(engine.monthlyExpenses.currentAccruedUnconfirmedDA)} <span class="text-xs font-bold">دج</span>`;
-    }
+
+    if ($("dash-month-exp") && engine.monthlyExpenses) $("dash-month-exp").innerHTML = `${fmt(engine.monthlyExpenses.currentConfirmedDA)} <span class="text-xs font-bold">دج</span>`;
+    if ($("dash-month-accrual") && engine.monthlyExpenses) $("dash-month-accrual").innerHTML = `${fmt(engine.monthlyExpenses.currentAccruedUnconfirmedDA)} <span class="text-xs font-bold">دج</span>`;
     if ($("dash-rec-summary") && engine.debtSummary) {
       const rMap = engine.debtSummary.totalReceivableByCur || {};
       const parts = Object.keys(rMap).filter(c => Math.abs(rMap[c]) > 0.001).map(c => `${fmt(rMap[c])} ${c}`);
@@ -553,9 +760,7 @@
       });
       miniEl.innerHTML = balEntries.length
         ? balEntries.map(([k, v]) => {
-            const [acc, cur] = k.split("|");
-            const meta = getCatMeta(getCat(acc));
-            const costDA = engine.remainingCostDA[k] || 0;
+            const [acc, cur] = k.split("|"), meta = getCatMeta(getCat(acc)), costDA = engine.remainingCostDA[k] || 0;
             return `
               <button type="button" onclick="openAccountTransactionsModal('${esc(acc).replace(/'/g, "\\'")}', '${esc(cur)}')" class="text-right p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/60 border border-slate-100 transition">
                 <div class="flex items-center justify-between gap-1">
@@ -564,13 +769,15 @@
                 </div>
                 <div class="text-sm font-black mt-1 tabular-nums ${v < 0 ? "text-rose-600" : "text-slate-900"}">${fmt(v)} <span class="text-[11px] text-slate-400">${esc(cur)}</span></div>
                 ${cur !== "DA" && Math.abs(costDA) > 0.01 ? `<div class="text-[11px] text-indigo-600 font-bold tabular-nums">التكلفة بالدينار: ${fmt(costDA)}</div>` : ""}
-              </button>
-            `;
+              </button>`;
           }).join("")
-        : `<p class="col-span-2 text-xs text-slate-400 text-center py-6">لا توجد أرصدة نشطة بعد</p>`;
+        : '<p class="col-span-2 text-xs text-slate-400 text-center py-6">لا توجد أرصدة نشطة بعد</p>';
     }
 
     updateSubscriptionsBadgesAndBanner();
+    renderPerformanceTab(engine);
+    renderAuditTab();
+    renderCurrenciesManager();
     relocateCloudCardToSettings();
   };
 
@@ -581,29 +788,26 @@
     if ($("sidebar-subs-badge")) $("sidebar-subs-badge").textContent = totalAttention;
     const dashAlert = $("dash-subs-alert");
     if (dashAlert) {
-      if (totalAttention === 0) {
-        dashAlert.classList.add("hidden");
-      } else {
+      if (totalAttention === 0) dashAlert.classList.add("hidden");
+      else {
         dashAlert.classList.remove("hidden");
         const msgs = [];
-        if (sum.dueManualCount > 0) msgs.push(`${sum.dueManualCount} اشتراك مستحق بانتظار التأكيد`);
-        if (sum.unconfirmedAccrualCount > 0) msgs.push(`${sum.unconfirmedAccrualCount} التزام مجدول بانتظار الدفع`);
+        if (sum.dueManualCount > 0) msgs.push(`${sum.dueManualCount} موعد مستحق بانتظار التأكيد`);
+        if (sum.unconfirmedAccrualCount > 0) msgs.push(`${sum.unconfirmedAccrualCount} قيد مجدول بانتظار التأكيد`);
         if ($("dash-subs-alert-text")) $("dash-subs-alert-text").textContent = msgs.join(" و ");
       }
     }
     if ($("subscriptions-panel-host")) global.MaliSubscriptions.renderIntoContainer("subscriptions-panel-host");
   }
 
-  /* ---- عرض المعاملات بلغة واضحة للمستخدم ---- */
+  /* ---- جدول المعاملات ---- */
   global.renderTransactions = function (enrichedTx) {
     const q = ($("tx-search") ? $("tx-search").value : "").trim().toLowerCase();
     const typeFilter = $("tx-filter-type") ? $("tx-filter-type").value : "";
     const list = (enrichedTx || []).filter(t => {
       if (typeFilter === "__ACCRUAL__") {
-        if (!(t.origin === "ACCRUAL" && !t.accrualConfirmed)) return false;
-      } else if (typeFilter && t.Type !== typeFilter) {
-        return false;
-      }
+        if (!((t.origin === "ACCRUAL" || t.origin === "ACCRUAL_INCOME") && !t.accrualConfirmed)) return false;
+      } else if (typeFilter && t.Type !== typeFilter) return false;
       if (q && !`${t.Desc || ""} ${t.Person || ""} ${t.SentAcc || ""} ${t.RecAcc || ""} ${t.valuationLabel || ""}`.toLowerCase().includes(q)) return false;
       return true;
     }).slice().reverse();
@@ -613,14 +817,12 @@
 
     if (tbody) {
       tbody.innerHTML = list.map(t => {
-        const isUnconfirmed = t.origin === "ACCRUAL" && !t.accrualConfirmed;
+        const isUnconfirmed = (t.origin === "ACCRUAL" || t.origin === "ACCRUAL_INCOME") && !t.accrualConfirmed;
+        const isIncAccr = t.origin === "ACCRUAL_INCOME";
         return `
           <tr class="hover:bg-slate-50 ${isUnconfirmed ? "bg-amber-50/40" : ""}">
             <td class="py-3 px-4 text-xs text-slate-500 tabular-nums whitespace-nowrap">${esc(t.Date || "—")}</td>
-            <td class="py-3 px-4 space-y-1">
-              <div class="text-xs font-extrabold text-slate-800">${esc(t.Type)}</div>
-              <div>${valuationBadgeHtml(t)}</div>
-            </td>
+            <td class="py-3 px-4 space-y-1"><div class="text-xs font-extrabold text-slate-800">${esc(t.Type)}</div><div>${valuationBadgeHtml(t)}</div></td>
             <td class="py-3 px-4">
               <div class="font-bold text-slate-900">${esc(t.Desc)}</div>
               ${t.Person ? `<div class="text-xs font-bold text-indigo-600">${esc(t.Person)}</div>` : ""}
@@ -634,26 +836,23 @@
               ${t.fxGainDA !== null ? `<div class="text-[11px] ${t.fxGainDA >= 0 ? "text-emerald-600" : "text-rose-600"}">فرق الصرف: ${t.fxGainDA >= 0 ? "+" : ""}${fmt(t.fxGainDA)}</div>` : ""}
             </td>
             <td class="py-3 px-4 text-center whitespace-nowrap">
-              ${isUnconfirmed ? `<button onclick="MaliSubscriptions.confirmAccrualPayment('${esc(t.ID)}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg ml-1">تأكيد الدفع</button>` : ""}
+              ${isUnconfirmed ? `<button onclick="MaliSubscriptions.confirmAccrualPayment('${esc(t.ID)}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg ml-1">${isIncAccr ? "تأكيد الاستلام" : "تأكيد الدفع"}</button>` : ""}
               <button onclick="openEditTransaction('${esc(t.ID)}')" class="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg" title="تعديل"><i data-lucide="pencil" class="w-4 h-4"></i></button>
               <button onclick="deleteTransaction('${esc(t.ID)}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="حذف"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
             </td>
-          </tr>
-        `;
+          </tr>`;
       }).join("");
     }
 
     if (mob) {
       mob.innerHTML = list.map(t => {
-        const isUnconfirmed = t.origin === "ACCRUAL" && !t.accrualConfirmed;
+        const isUnconfirmed = (t.origin === "ACCRUAL" || t.origin === "ACCRUAL_INCOME") && !t.accrualConfirmed;
+        const isIncAccr = t.origin === "ACCRUAL_INCOME";
         return `
           <div class="bg-white p-4 rounded-2xl border ${isUnconfirmed ? "border-amber-300 bg-amber-50/30" : "border-slate-200"} shadow-sm space-y-2.5">
             <div class="flex items-start justify-between gap-2">
               <div class="space-y-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-xs font-extrabold text-slate-700">${esc(t.Type)}</span>
-                  ${valuationBadgeHtml(t)}
-                </div>
+                <div class="flex flex-wrap items-center gap-1.5"><span class="text-xs font-extrabold text-slate-700">${esc(t.Type)}</span>${valuationBadgeHtml(t)}</div>
                 <div class="font-extrabold text-slate-900">${esc(t.Desc)}</div>
                 <div class="text-xs text-slate-500">${esc(t.Date || "—")} ${t.Person ? `• <strong class="text-indigo-600">${esc(t.Person)}</strong>` : ""}</div>
                 <div class="text-xs text-slate-500">${esc(t.costSourceLabel || "")}</div>
@@ -666,21 +865,19 @@
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
               <span class="text-slate-600">${esc(t.SentAcc || "—")} ← ${esc(t.RecAcc || "—")} • <strong>${t.pendingReval ? "معلّق" : fmt(t.costDA) + " دج"}</strong></span>
               <div class="flex items-center gap-2">
-                ${isUnconfirmed ? `<button onclick="MaliSubscriptions.confirmAccrualPayment('${esc(t.ID)}')" class="px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold text-xs">تأكيد الدفع الفعلي</button>` : ""}
+                ${isUnconfirmed ? `<button onclick="MaliSubscriptions.confirmAccrualPayment('${esc(t.ID)}')" class="px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold text-xs">${isIncAccr ? "تأكيد الاستلام الفعلي" : "تأكيد الدفع الفعلي"}</button>` : ""}
                 <button onclick="openEditTransaction('${esc(t.ID)}')" class="text-indigo-600 font-bold text-xs px-2 py-1">تعديل</button>
                 <button onclick="deleteTransaction('${esc(t.ID)}')" class="text-rose-600 font-bold text-xs px-2 py-1">حذف</button>
               </div>
             </div>
-          </div>
-        `;
+          </div>`;
       }).join("");
     }
   };
 
-  /* ---- الأشخاص والديون + واتساب ---- */
+  /* ---- الأشخاص والديون ---- */
   global.renderPeople = function (peopleMap) {
-    const engine = global.lastEngineResult || {};
-    const debtSum = engine.debtSummary || { receivables: [], payables: [] };
+    const engine = global.lastEngineResult || {}, debtSum = engine.debtSummary || { receivables: [], payables: [] };
     const debtHost = $("debts-accounts-breakdown");
     if (debtHost) {
       const renderSide = (title, items, isPayable) => `
@@ -697,28 +894,21 @@
             </div>`;
           }).join("") : '<div class="text-xs text-slate-400 py-2">لا توجد أرصدة مسجلة</div>'}
         </div>`;
-      debtHost.innerHTML = renderSide("ديون لنا / مستحقات", debtSum.receivables, false) +
-        renderSide("ديون علينا / التزامات", debtSum.payables, true);
+      debtHost.innerHTML = renderSide("ديون لنا / مستحقات", debtSum.receivables, false) + renderSide("ديون علينا / التزامات", debtSum.payables, true);
     }
 
-    const names = Array.from(new Set([
-      ...Object.keys(peopleMap || {}),
-      ...(state.peopleContacts || []).map(p => (p.Name || "").trim()).filter(Boolean)
-    ])).sort((a, b) => a.localeCompare(b, "ar"));
-
+    const names = Array.from(new Set([...Object.keys(peopleMap || {}), ...(state.peopleContacts || []).map(p => (p.Name || "").trim()).filter(Boolean)])).sort((a, b) => a.localeCompare(b, "ar"));
     if ($("people-grid")) {
       $("people-grid").innerHTML = names.map(name => {
         const contact = (state.peopleContacts || []).find(c => (c.Name || "").trim() === name) || {};
         const buckets = (peopleMap && peopleMap[name]) || {};
         const curRows = Object.keys(buckets).map(cur => {
           const b = buckets[cur], liCando = b.lent || 0, lahuIndi = (b.borrowed || 0) + (b.trust || 0), net = liCando - lahuIndi;
-          return `
-            <div class="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0 tabular-nums">
-              <span class="font-bold text-slate-600">${esc(cur)}: <span class="text-emerald-700">لنا ${fmt(liCando)}</span> | <span class="text-rose-700">علينا ${fmt(lahuIndi)}</span></span>
-              <span class="font-extrabold ${net >= 0 ? "text-emerald-600" : "text-rose-600"}">صافي: ${fmt(net)}</span>
-            </div>`;
+          return `<div class="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0 tabular-nums">
+            <span class="font-bold text-slate-600">${esc(cur)}: <span class="text-emerald-700">لنا ${fmt(liCando)}</span> | <span class="text-rose-700">علينا ${fmt(lahuIndi)}</span></span>
+            <span class="font-extrabold ${net >= 0 ? "text-emerald-600" : "text-rose-600"}">صافي: ${fmt(net)}</span>
+          </div>`;
         }).join("") || '<div class="text-xs text-slate-400">لا توجد أرصدة ديون مسجلة</div>';
-
         return `
           <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col justify-between gap-3">
             <div>
@@ -737,13 +927,14 @@
     }
   };
 
-  /* ---- جدول الحسابات والتصنيفات ---- */
+  /* ---- جدول الحسابات ---- */
   global.renderAccounts = function (balances, remainingCostDA) {
     const tbody = $("accounts-table-rows");
     if (!tbody) return;
     const rows = [], seen = new Set();
     Object.keys(balances || {}).sort((a, b) => a.localeCompare(b, "ar")).forEach(k => {
       const [acc, cur] = k.split("|");
+      if (Math.abs(balances[k]) <= 0.0001 && !((state.accounts || []).some(a => a.Name === acc && a.DefaultCur === cur))) return;
       seen.add(acc + "|" + cur);
       rows.push({ acc, cur, bal: balances[k] || 0, costDA: (remainingCostDA && remainingCostDA[k]) || 0 });
     });
@@ -754,17 +945,12 @@
         rows.push({ acc: a.Name.trim(), cur: a.DefaultCur || "DA", bal: balances[key] || 0, costDA: (remainingCostDA && remainingCostDA[key]) || 0 });
       }
     });
-
     tbody.innerHTML = rows.map(r => {
-      const cat = getCat(r.acc), meta = getCatMeta(cat);
-      const isPayable = cat === "payable";
+      const cat = getCat(r.acc), meta = getCatMeta(cat), isPayable = cat === "payable";
       const displayBal = isPayable && r.bal < 0 ? `علينا: ${fmt(Math.abs(r.bal))}` : fmt(r.bal);
       return `
         <tr onclick="openAccountTransactionsModal('${esc(r.acc).replace(/'/g, "\\'")}', '${esc(r.cur)}')" class="hover:bg-indigo-50/50 cursor-pointer transition">
-          <td class="py-3 px-4">
-            <div class="font-bold text-slate-900">${esc(r.acc)}</div>
-            <span class="inline-block mt-1 px-2 py-0.5 text-[10px] font-bold rounded-full border ${meta.badgeClass}">${esc(meta.label)}</span>
-          </td>
+          <td class="py-3 px-4"><div class="font-bold text-slate-900">${esc(r.acc)}</div><span class="inline-block mt-1 px-2 py-0.5 text-[10px] font-bold rounded-full border ${meta.badgeClass}">${esc(meta.label)}</span></td>
           <td class="py-3 px-4 text-xs font-bold">${esc(r.cur)}</td>
           <td class="py-3 px-4 font-extrabold tabular-nums ${isPayable ? "text-rose-700" : (r.bal < 0 ? "text-rose-600" : "text-slate-900")}">${displayBal}</td>
           <td class="py-3 px-4 font-bold tabular-nums text-indigo-700">${fmt(r.costDA)} دج</td>
@@ -775,17 +961,35 @@
     }).join("");
   };
 
-  /* ---- عرض تفاصيل الحساب المنظم (الرصيد + أزرار سريعة + سجل الحركات المرتب) ---- */
+  /* ---- عرض تفاصيل الحساب المنظم (تجاهل +0.00 وعرض تحديث التكلفة فقط) ---- */
   const origOpenAccModal = global.openAccountTransactionsModal;
   global.openAccountTransactionsModal = function (accName, cur) {
     if (typeof origOpenAccModal === "function") origOpenAccModal(accName, cur);
-    const meta = getCatMeta(getCat(accName));
-    const cat = getCat(accName);
+    const meta = getCatMeta(getCat(accName)), cat = getCat(accName);
     const engine = global.lastEngineResult || {};
     const bal = (engine.balances && engine.balances[accName + "|" + cur]) || 0;
+    const history = (engine.accountTxHistory && engine.accountTxHistory[accName + "|" + cur]) || [];
 
-    if ($("liq-modal-title")) {
-      $("liq-modal-title").innerHTML = `${esc(accName)} <span class="mr-1 px-2 py-0.5 text-[11px] font-bold rounded-full border ${meta.badgeClass}">${esc(meta.label)}</span>`;
+    if ($("liq-modal-title")) $("liq-modal-title").innerHTML = `${esc(accName)} <span class="mr-1 px-2 py-0.5 text-[11px] font-bold rounded-full border ${meta.badgeClass}">${esc(meta.label)}</span>`;
+    if ($("liq-modal-list")) {
+      $("liq-modal-list").innerHTML = history.length
+        ? history.slice().reverse().map(h => {
+            const deltaHtml = h.delta === null || h.delta === undefined
+              ? '<div class="font-bold text-indigo-700 text-[11px]">تحديث تكلفة المخزون</div>'
+              : `<div class="font-black ${h.delta >= 0 ? "text-emerald-700" : "text-rose-600"}">${h.delta >= 0 ? "+" : ""}${fmt(h.delta)} ${esc(cur)}</div>`;
+            return `
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-bold text-slate-800 truncate">${esc(h.desc || h.type)} ${h.person ? `• <span class="text-indigo-600">${esc(h.person)}</span>` : ""}</div>
+                  <div class="text-[11px] text-slate-400">${esc(h.date || "—")} • ${esc(h.role)}</div>
+                </div>
+                <div class="text-left shrink-0 tabular-nums">
+                  ${deltaHtml}
+                  ${Math.abs(h.costImpactDA) > 0.01 ? `<div class="text-[10px] text-slate-500">التكلفة بالدينار: ${fmt(h.costImpactDA)} دج</div>` : ""}
+                </div>
+              </div>`;
+          }).join("")
+        : '<p class="text-center text-slate-400 py-5 text-xs">لا توجد حركات مسجلة على هذا الحساب بعد.</p>';
     }
 
     const bar = $("acc-modal-actions-bar");
@@ -794,8 +998,7 @@
       bar.innerHTML = `
         <button type="button" onclick="document.getElementById('quick-fix-panel').classList.toggle('hidden')" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl">➕ إضافة رصيد</button>
         <button type="button" onclick="MaliUI.openEditAccountModal('${esc(accName).replace(/'/g, "\\'")}')" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl">✏️ تعديل الحساب</button>
-        <button type="button" onclick="MaliUI.shareStatementWhatsApp('${esc(accName).replace(/'/g, "\\'")}')" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl">📤 مشاركة كشف واتساب</button>
-      `;
+        <button type="button" onclick="MaliUI.shareStatementWhatsApp('${esc(accName).replace(/'/g, "\\'")}')" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl">📤 مشاركة كشف واتساب</button>`;
     }
 
     const defBox = $("acc-modal-deficit-hint");
@@ -811,12 +1014,8 @@
               <button type="button" onclick="MaliUI.openFixDeficitAsOpening('${esc(accName).replace(/'/g, "\\'")}', '${esc(cur)}', ${amt})" class="px-2.5 py-1.5 bg-white text-rose-800 border border-rose-300 font-bold rounded-lg">إضافة رصيد افتتاحي</button>
             </div>
           </div>`;
-      } else {
-        defBox.classList.add("hidden");
-      }
+      } else defBox.classList.add("hidden");
     }
-
-    // إبقاء نموذج الرصيد الافتتاحي مطوياً حتى يضغط المستخدم على "➕ إضافة رصيد" أو يكون هناك عجز
     if ($("quick-fix-panel")) $("quick-fix-panel").classList.add("hidden");
   };
 
@@ -827,7 +1026,7 @@
     if (typeof origOpenLiqModal === "function") origOpenLiqModal.apply(this, arguments);
   };
 
-  /* ---- الاشتراكات ---- */
+  /* ---- الاشتراكات والدخل الدوري ---- */
   function populateSubscriptionAccountSelects() {
     const accs = (state.accounts || []).slice();
     const payEl = $("sub-pay-acc"), expEl = $("sub-exp-acc");
@@ -847,6 +1046,23 @@
     }
   }
 
+  function toggleSubKindFields() {
+    const kind = $("sub-kind") ? $("sub-kind").value : "expense";
+    const isInc = kind === "income";
+    const modeEl = $("sub-mode"), expEl = $("sub-exp-acc"), nameEl = $("sub-name");
+    if (expEl) expEl.classList.toggle("hidden", isInc);
+    if (nameEl) nameEl.placeholder = isInc ? "اسم الدخل / الراتب (مثلاً: راتبي الشهري، إيجار محل)" : "اسم الاشتراك (مثلاً: إيجار المحل، إنترنت)";
+    if (modeEl) {
+      const prev = modeEl.value;
+      modeEl.innerHTML = isInc
+        ? `<option value="manual_confirm">1) تنبيه عند الموعد (لا يُضاف للسيولة حتى تضغط «تأكيد الاستلام»)</option>
+           <option value="auto_accrual">2) إضافة تلقائية كدخل منتظر (ACCRUAL_INCOME) بانتظار الاستلام</option>`
+        : `<option value="manual_confirm">1) تنبيه عند الموعد (لا يُخصم مصروف حتى تضغط «تأكيد الدفع»)</option>
+           <option value="auto_accrual">2) قيد تلقائي كالتزام مجدول بانتظار الدفع الفعلي</option>`;
+      modeEl.value = prev === "auto_accrual" ? "auto_accrual" : "manual_confirm";
+    }
+  }
+
   function toggleSubCustomDays() {
     const c = $("sub-cycle"), box = $("sub-custom-days-wrap");
     if (c && box) box.classList.toggle("hidden", c.value !== "custom");
@@ -855,7 +1071,9 @@
   function handleSubscriptionSubmit(e) {
     e.preventDefault();
     if (!global.MaliSubscriptions) return;
+    const kind = $("sub-kind") ? $("sub-kind").value : "expense";
     const payload = {
+      entryKind: kind,
       name: $("sub-name").value.trim(),
       amount: parseFloat($("sub-amount").value) || 0,
       currency: $("sub-cur").value,
@@ -864,31 +1082,28 @@
       nextDueDate: $("sub-due").value,
       processingMode: $("sub-mode").value,
       paymentAccount: $("sub-pay-acc").value,
-      expenseAccount: $("sub-exp-acc").value,
+      expenseAccount: kind === "income" ? "دخل" : $("sub-exp-acc").value,
       provider: $("sub-provider").value.trim()
     };
     const editId = $("sub-edit-id").value;
-    const res = editId
-      ? global.MaliSubscriptions.updateSubscription(editId, payload)
-      : global.MaliSubscriptions.createSubscription(payload);
-    if (!res.ok) {
-      if (typeof showToast === "function") showToast(res.error || "تعذر حفظ الاشتراك");
-      return;
-    }
+    const res = editId ? global.MaliSubscriptions.updateSubscription(editId, payload) : global.MaliSubscriptions.createSubscription(payload);
+    if (!res.ok) { if (typeof showToast === "function") showToast(res.error || "تعذر الحفظ"); return; }
     $("sub-form").reset();
     $("sub-edit-id").value = "";
     $("sub-due").value = new Date().toISOString().slice(0, 10);
-    toggleSubCustomDays();
-    updateSubscriptionsBadgesAndBanner();
+    if ($("sub-cur")) $("sub-cur").value = defaultCur();
+    toggleSubKindFields(); toggleSubCustomDays(); updateSubscriptionsBadgesAndBanner();
   }
 
   global.MaliUI = {
     triggerPwaInstall, openPwaGuideModal, closePwaGuideModal,
+    chooseDefaultCurrency, addCurrencyFromSettings, removeCurrencyAction, renderCurrenciesManager,
     openCategoriesHelpModal, closeCategoriesHelpModal,
     openEditAccountModal, closeEditAccountModal, saveEditAccount,
     shareStatementWhatsApp, openFixDeficitAsDebt, openFixDeficitAsOpening,
-    toggleSubCustomDays, handleSubscriptionSubmit,
-    fillAllCurrencySelects, populateSubscriptionAccountSelects, updateSubscriptionsBadgesAndBanner
+    toggleSubKindFields, toggleSubCustomDays, handleSubscriptionSubmit,
+    fillAllCurrencySelects, populateSubscriptionAccountSelects, updateSubscriptionsBadgesAndBanner,
+    renderAuditTab, renderPerformanceTab
   };
   global.triggerPwaInstall = triggerPwaInstall;
   global.closePwaGuideModal = closePwaGuideModal;
@@ -896,12 +1111,13 @@
   global.closeCategoriesHelpModal = closeCategoriesHelpModal;
   global.closeEditAccountModal = closeEditAccountModal;
   global.saveEditAccount = saveEditAccount;
+  global.toggleSubKindFields = toggleSubKindFields;
   global.toggleSubCustomDays = toggleSubCustomDays;
   global.handleSubscriptionSubmit = handleSubscriptionSubmit;
 
   const origRenderAll = global.renderAll;
   global.renderAll = function () {
-    fillAllCurrencySelects();
+    fillAllCurrencySelects(false);
     populateSubscriptionAccountSelects();
     const res = typeof origRenderAll === "function" ? origRenderAll.apply(this, arguments) : undefined;
     updateSubscriptionsBadgesAndBanner();
@@ -911,11 +1127,14 @@
 
   window.addEventListener("DOMContentLoaded", () => setTimeout(() => {
     initTxSmartForm();
-    fillAllCurrencySelects();
+    fillAllCurrencySelects(true);
     populateSubscriptionAccountSelects();
+    toggleSubKindFields();
     if ($("sub-due") && !$("sub-due").value) $("sub-due").value = new Date().toISOString().slice(0, 10);
     refreshInstallButtons();
     relocateCloudCardToSettings();
+    renderCurrenciesManager();
     updateSubscriptionsBadgesAndBanner();
+    if (global.lastEngineResult) { renderPerformanceTab(global.lastEngineResult); renderAuditTab(); }
   }, 20));
 })(window);
