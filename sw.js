@@ -1,4 +1,4 @@
-const CACHE = "dinari-shell-v9";
+const CACHE = "dinari-shell-v10";
 const SHELL = [
   "./",
   "./index.html",
@@ -22,9 +22,15 @@ const SHELL = [
 
 self.addEventListener("install", e => {
   e.waitUntil(
-    caches.open(CACHE)
-      .then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" }))))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE).then(cache =>
+      Promise.allSettled(
+        SHELL.map(url =>
+          fetch(new Request(url, { cache: "reload" }))
+            .then(res => (res && res.ok ? cache.put(url, res) : null))
+            .catch(() => null)
+        )
+      )
+    ).then(() => self.skipWaiting())
   );
 });
 
@@ -45,14 +51,17 @@ self.addEventListener("fetch", e => {
   if (isPage) {
     e.respondWith(
       fetch(req, { cache: "no-store" })
-        .then(r => { caches.open(CACHE).then(c => c.put(req, r.clone())); return r; })
+        .then(r => {
+          if (r && r.ok) caches.open(CACHE).then(c => c.put(req, r.clone()));
+          return r;
+        })
         .catch(() => caches.match(req).then(r => r || caches.match("./index.html")))
     );
     return;
   }
   e.respondWith(
     caches.match(req).then(r => r || fetch(req).then(n => {
-      caches.open(CACHE).then(c => c.put(req, n.clone()));
+      if (n && n.ok) caches.open(CACHE).then(c => c.put(req, n.clone()));
       return n;
     }))
   );

@@ -1,5 +1,5 @@
 /* ============================================================================
- * Dinari — طبقة الواجهة الذكية والتصنيفات والاشتراكات وكشوف الحساب (ui.js)
+ * Dinari — الواجهة العصرية الذكية، الاستنتاج التلقائي، وكاشف التناقضات (ui.js)
  * ============================================================================ */
 (function (global) {
   "use strict";
@@ -11,7 +11,8 @@
 
   let learn = {};
   try { learn = JSON.parse(localStorage.getItem(LK) || "{}"); } catch (e) { learn = {}; }
-  let picked = false;
+  let manualTypeMode = false;
+  let deferredInstallPrompt = null;
 
   const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
@@ -81,75 +82,220 @@
     populateCurrencySelect($("sub-cur"), true);
   }
 
-  /* ---- نموذج المعاملة الذكي ---- */
+  /* ---- تثبيت التطبيق على الهاتف (PWA Installability) ---- */
+  function isStandaloneMode() {
+    return window.matchMedia("(display-mode: standalone)").matches || Boolean(window.navigator.standalone);
+  }
+
+  function refreshInstallButtons() {
+    const installed = isStandaloneMode();
+    ["header-install-btn", "settings-install-card", "mob-install-btn"].forEach(id => {
+      const el = $(id);
+      if (el) el.classList.toggle("hidden", installed);
+    });
+    const txt = $("settings-install-desc");
+    if (txt) {
+      txt.textContent = deferredInstallPrompt
+        ? "جهازك جاهز الآن لتثبيت التطبيق مباشرة على الشاشة الرئيسية."
+        : "يمكنك تثبيت Dinari كتطبيق مستقل على أندرويد أو آيفون للعمل السريع وبدون إنترنت.";
+    }
+  }
+
+  async function triggerPwaInstall() {
+    if (deferredInstallPrompt) {
+      try {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice && choice.outcome === "accepted") {
+          deferredInstallPrompt = null;
+          if (typeof showToast === "function") showToast("تم بدء تثبيت التطبيق على هاتفك");
+        }
+      } catch (e) {}
+      refreshInstallButtons();
+      return;
+    }
+    openPwaGuideModal();
+  }
+
+  function openPwaGuideModal() {
+    const modal = $("pwa-install-modal");
+    if (!modal) return;
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const body = $("pwa-install-guide-body");
+    if (body) {
+      body.innerHTML = isIos
+        ? `<div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs leading-relaxed space-y-2">
+             <div class="font-extrabold text-indigo-900 text-sm">التثبيت على آيفون / آيباد (iOS):</div>
+             <div>1. افتح التطبيق في متصفح <strong>Safari</strong>.</div>
+             <div>2. اضغط على زر <strong>المشاركة</strong> (المربع مع السهم للأعلى) أسفل الشاشة.</div>
+             <div>3. اختر <strong>«إضافة إلى الشاشة الرئيسية» (Add to Home Screen)</strong> ثم «إضافة».</div>
+           </div>`
+        : `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs leading-relaxed space-y-2">
+             <div class="font-extrabold text-emerald-900 text-sm">التثبيت على أندرويد (Android):</div>
+             <div>1. افتح التطبيق في متصفح <strong>Chrome</strong> (وليس داخل متصفح تيليغرام أو فيسبوك).</div>
+             <div>2. اضغط على قائمة النقاط الثلاث <strong>(⋮)</strong> أعلى المتصفح.</div>
+             <div>3. اختر <strong>«تثبيت التطبيق»</strong> أو <strong>«الإضافة إلى الشاشة الرئيسية»</strong>.</div>
+           </div>`;
+    }
+    modal.classList.remove("hidden");
+    if (global.lucide) lucide.createIcons();
+  }
+
+  function closePwaGuideModal() {
+    if ($("pwa-install-modal")) $("pwa-install-modal").classList.add("hidden");
+  }
+
+  window.addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    refreshInstallButtons();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    refreshInstallButtons();
+    if (typeof showToast === "function") showToast("تم تثبيت Dinari على جهازك بنجاح");
+  });
+
+  /* ---- نقل بطاقة الربط السحابي (cloud.js) تلقائياً إلى تبويب الإعدادات ---- */
+  function relocateCloudCardToSettings() {
+    const card = $("cloud-card");
+    const settingsHost = $("cloud-host-settings");
+    if (card && settingsHost && card.parentElement !== settingsHost) {
+      settingsHost.prepend(card);
+    }
+  }
+
+  const origUpdateDevUI = global.updateDeviceAndEmailUI;
+  global.updateDeviceAndEmailUI = function () {
+    const r = typeof origUpdateDevUI === "function" ? origUpdateDevUI.apply(this, arguments) : undefined;
+    setTimeout(relocateCloudCardToSettings, 0);
+    return r;
+  };
+
+  /* ---- الاستنتاج التلقائي الذكي لنوع المعاملة + كاشف التناقضات ---- */
   function inferTxType() {
     const s = $("tx-sent-acc") ? $("tx-sent-acc").value : "";
     const r = $("tx-rec-acc") ? $("tx-rec-acc").value : "";
-    if (learn[s + ">" + r]) return learn[s + ">" + r];
-    const sCat = getCat(s), rCat = getCat(r);
+    const sCat = s ? getCat(s) : "";
+    const rCat = r ? getCat(r) : "";
+
     if (rCat === "receivable") return "إقراض";
     if (sCat === "receivable" && rCat === "liquid") return "تسوية";
     if (sCat === "payable" && rCat !== "payable") return "اقتراض";
     if (sCat === "liquid" && rCat === "payable") return "تسوية";
     if (r === "أمانات" || s === "أمانات") return "أمانة";
-    if (!s && r) return "دخل";
-    if (s && !r) return "مصروف";
-    if (sCat === "income") return "دخل";
     if (rCat === "expense") return "مصروف";
+    if (sCat === "income") return "دخل";
+    if (!s && r && rCat === "liquid") return "دخل";
+    if (s && !r) return "مصروف";
     if (rCat === "trade" || sCat === "trade") return "شراء عملة-تجارة";
+    if (learn[s + ">" + r]) return learn[s + ">" + r];
     return "تحويل";
   }
 
   function toggleBox(el, on) { if (el) el.classList.toggle("hidden", !on); }
 
+  function updateAutoTypeBadge() {
+    const t = $("tx-type"), lbl = $("tx-inferred-label"), wrap = $("tx-manual-type-wrap");
+    if (!t) return;
+    if (lbl) lbl.textContent = t.value;
+    if (wrap) wrap.classList.toggle("hidden", !manualTypeMode);
+    const btn = $("tx-toggle-type-btn");
+    if (btn) btn.textContent = manualTypeMode ? "إخفاء" : "تغيير";
+  }
+
+  function checkTxConflict() {
+    const box = $("tx-conflict-box");
+    if (!box || !global.MaliEngine || typeof global.MaliEngine.detectTransactionConflict !== "function") return;
+    const t = $("tx-type") ? $("tx-type").value : "";
+    const s = $("tx-sent-acc") ? $("tx-sent-acc").value : "";
+    const r = $("tx-rec-acc") ? $("tx-rec-acc").value : "";
+    const conflict = global.MaliEngine.detectTransactionConflict(t, s, r);
+    if (!conflict) {
+      box.classList.add("hidden");
+      return;
+    }
+    $("tx-conflict-msg").textContent = conflict.message;
+    const b1 = $("tx-conflict-fix-type");
+    const b2 = $("tx-conflict-fix-acc");
+    b1.textContent = "(1) " + conflict.fixTypeLabel;
+    b1.onclick = () => {
+      $("tx-type").value = conflict.suggestedType;
+      manualTypeMode = false;
+      updateAutoTypeBadge();
+      layoutTxForm();
+      checkTxConflict();
+    };
+    b2.textContent = "(2) " + conflict.fixAccountLabel;
+    b2.onclick = () => {
+      const res = global.MaliEngine.renameOrReclassifyAccount(conflict.targetAccount, { Category: conflict.suggestedAccCategory });
+      if (res.ok) {
+        if (typeof showToast === "function") showToast(`تم تحديث تصنيف «${conflict.targetAccount}»`);
+        checkTxConflict();
+      }
+    };
+    box.classList.remove("hidden");
+  }
+
   function layoutTxForm() {
     const t = $("tx-type");
     if (!t) return;
     const needPerson = NEEDS_PERSON.includes(t.value);
-    const pBox = $("tx-person") ? $("tx-person").closest("div.p-3") : null;
-    const dBox = $("tx-due-date") ? $("tx-due-date").closest("div.p-3\\.5") : null;
-    toggleBox(pBox, needPerson);
-    toggleBox(dBox, needPerson);
+    toggleBox($("tx-person-box"), needPerson);
+    toggleBox($("tx-due-box"), needPerson);
   }
 
   function refreshTxModal() {
     const t = $("tx-type");
     if (!t) return;
-    picked = !!($("tx-edit-id") && $("tx-edit-id").value);
-    if (!picked) t.value = inferTxType();
+    const isEdit = !!($("tx-edit-id") && $("tx-edit-id").value);
+    manualTypeMode = isEdit;
+    if (!isEdit) t.value = inferTxType();
     fillAllCurrencySelects();
+    updateAutoTypeBadge();
     layoutTxForm();
+    checkTxConflict();
   }
 
   function initTxSmartForm() {
     const t = $("tx-type");
     if (!t) return;
     [...t.options].forEach(o => { if (o.value.includes("أليكسبراس")) o.remove(); });
-    if ($("tx-desc")) {
-      $("tx-desc").removeAttribute("required");
-      $("tx-desc").placeholder = "ملاحظة (اختياري)";
-      const lab = $("tx-desc").previousElementSibling;
-      if (lab) lab.textContent = "ملاحظة (اختياري)";
+    if ($("tx-desc")) $("tx-desc").removeAttribute("required");
+    if ($("tx-toggle-type-btn")) {
+      $("tx-toggle-type-btn").addEventListener("click", () => {
+        manualTypeMode = !manualTypeMode;
+        updateAutoTypeBadge();
+      });
     }
-    const dueBox = $("tx-due-date") ? $("tx-due-date").closest("div.p-3\\.5") : null;
-    if (dueBox && dueBox.firstElementChild) dueBox.firstElementChild.textContent = "موعد السداد (اختياري)";
-    if ($("tx-repeat-days") && $("tx-repeat-days").parentElement) $("tx-repeat-days").parentElement.classList.add("hidden");
-    const dl = $("tx-due-date") ? $("tx-due-date").previousElementSibling : null;
-    if (dl) dl.textContent = "تاريخ الاستحقاق";
-
     t.addEventListener("change", () => {
-      picked = true;
+      manualTypeMode = true;
       if ($("tx-sent-acc") && $("tx-rec-acc")) {
         learn[$("tx-sent-acc").value + ">" + $("tx-rec-acc").value] = t.value;
         localStorage.setItem(LK, JSON.stringify(learn));
       }
+      updateAutoTypeBadge();
       layoutTxForm();
+      checkTxConflict();
     });
     ["tx-sent-acc", "tx-rec-acc"].forEach(i => {
-      if ($(i)) $(i).addEventListener("change", () => { if (!picked) t.value = inferTxType(); layoutTxForm(); });
+      if ($(i)) {
+        $(i).addEventListener("change", () => {
+          if (!manualTypeMode) t.value = inferTxType();
+          updateAutoTypeBadge();
+          layoutTxForm();
+          checkTxConflict();
+        });
+      }
     });
     ["tx-sent-amt", "tx-rec-amt"].forEach(i => {
-      if ($(i)) $(i).addEventListener("input", () => { if (!picked) t.value = inferTxType(); layoutTxForm(); });
+      if ($(i)) {
+        $(i).addEventListener("input", () => {
+          if (!manualTypeMode) t.value = inferTxType();
+          updateAutoTypeBadge();
+          layoutTxForm();
+        });
+      }
     });
     if ($("tx-form")) {
       $("tx-form").addEventListener("submit", () => {
@@ -173,10 +319,47 @@
       global.openEditTransaction = function () {
         fillAllCurrencySelects();
         const res = origEdit.apply(this, arguments);
-        setTimeout(() => { picked = true; layoutTxForm(); }, 20);
+        setTimeout(() => {
+          manualTypeMode = true;
+          updateAutoTypeBadge();
+          layoutTxForm();
+          checkTxConflict();
+        }, 20);
         return res;
       };
     }
+  }
+
+  /* ---- تصحيح عجز السيولة بضغطة زر ---- */
+  function openFixDeficitAsDebt(accName, cur, amount) {
+    if (typeof closeLiquidityModal === "function") closeLiquidityModal();
+    if (typeof openModal === "function") openModal();
+    setTimeout(() => {
+      const payAcc = (state.accounts || []).find(a => getCat(a.Name) === "payable");
+      if (payAcc && $("tx-sent-acc")) $("tx-sent-acc").value = payAcc.Name;
+      if ($("tx-rec-acc")) $("tx-rec-acc").value = accName;
+      if ($("tx-sent-cur")) $("tx-sent-cur").value = cur;
+      if ($("tx-rec-cur")) $("tx-rec-cur").value = cur;
+      if ($("tx-sent-amt")) $("tx-sent-amt").value = amount;
+      if ($("tx-rec-amt")) $("tx-rec-amt").value = amount;
+      if ($("tx-type")) $("tx-type").value = "اقتراض";
+      if ($("tx-desc")) $("tx-desc").value = `تغطية عجز ${accName} (دين علينا)`;
+      manualTypeMode = true;
+      updateAutoTypeBadge();
+      layoutTxForm();
+      checkTxConflict();
+    }, 40);
+  }
+
+  function openFixDeficitAsOpening(accName, cur, amount) {
+    if (typeof openAccountTransactionsModal === "function") openAccountTransactionsModal(accName, cur);
+    setTimeout(() => {
+      const panel = $("quick-fix-panel");
+      if (panel) panel.classList.remove("hidden");
+      if ($("qf-mode")) $("qf-mode").value = "IN";
+      if ($("qf-amt")) $("qf-amt").value = amount;
+      if ($("qf-desc")) $("qf-desc").value = "رصيد افتتاحي لتصحيح السيولة";
+    }, 30);
   }
 
   /* ---- مشاركة ونسخ كشف الحساب عبر واتساب ---- */
@@ -218,7 +401,7 @@
     if (typeof showToast === "function") showToast("تم نسخ كشف الحساب وفتح واتساب");
   }
 
-  /* ---- نافذة شرح التصنيفات الخمسة (؟) وتعديل الحسابات ---- */
+  /* ---- دليل التصنيفات (؟) وتعديل الحسابات ---- */
   function openCategoriesHelpModal() {
     const modal = $("categories-help-modal");
     const body = $("categories-help-body");
@@ -227,11 +410,11 @@
     body.innerHTML = cats.map(c => `
       <div class="p-3.5 rounded-xl border ${c.badgeClass} space-y-1.5">
         <div class="flex items-center justify-between gap-2">
-          <div class="font-extrabold text-sm">${esc(c.label)} <span class="font-mono text-[11px] opacity-75">(${esc(c.id)})</span></div>
+          <div class="font-extrabold text-sm">${esc(c.label)}</div>
           <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/80">${esc(c.shortLabel)}</span>
         </div>
         <p class="text-xs leading-relaxed">${esc(c.summary)}</p>
-        <div class="text-[11px] font-bold">كيف يحسبه النظام؟ <span class="font-normal">${esc(c.impact)}</span></div>
+        <div class="text-[11px] font-bold">كيف يؤثر على حساباتك؟ <span class="font-normal">${esc(c.impact)}</span></div>
         <div class="text-[11px]"><strong>أمثلة:</strong> ${esc(c.examples)}</div>
       </div>
     `).join("");
@@ -275,29 +458,28 @@
       return;
     }
     closeEditAccountModal();
-    if (typeof showToast === "function") showToast("تم تحديث الحساب وإعادة احتساب الأرصدة");
+    if (typeof showToast === "function") showToast("تم تحديث الحساب وإعادة الحساب");
   }
 
-  /* ---- شارات حالة التقييم ومصدر التكلفة في سجل المعاملات ---- */
+  /* ---- شارات التقييم المبسطة ---- */
   function valuationBadgeHtml(t) {
     if (t.origin === "ACCRUAL" && !t.accrualConfirmed) {
-      return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-amber-100 text-amber-900 border border-amber-200">استحقاق تلقائي (غير مؤكد)</span>';
+      return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-amber-100 text-amber-900 border border-amber-200">التزام مجدول بانتظار الدفع</span>';
     }
     if (t.valuationStatus === "PENDING_DEBT" || t.pendingReval) {
-      return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-rose-50 text-rose-700 border border-rose-200">معلّقة بالدين</span>';
+      return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-rose-50 text-rose-700 border border-rose-200">معلّق بالدين</span>';
     }
     if (t.valuationStatus === "RETROACTIVE_PAID") {
-      return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">' + esc(t.valuationLabel || "سُدّدت بأثر رجعي") + '</span>';
+      return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">' + esc(t.valuationLabel || "تم السداد وتحديث التكلفة") + '</span>';
     }
-    return '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-50 text-indigo-700">' + esc(t.valuationLabel || "مقيّمة") + '</span>';
+    return '<span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-50 text-indigo-700">' + esc(t.valuationLabel || "مكتمل") + '</span>';
   }
 
-  /* ---- ترقية لوحة الرئيسية ---- */
+  /* ---- ترقية الرئيسية + تنبيه عجز السيولة ---- */
   const origRenderDashboard = global.renderDashboard;
   global.renderDashboard = function (engine) {
     if (typeof origRenderDashboard === "function") origRenderDashboard(engine);
 
-    // 1. بطاقات السيولة الديناميكية (تشمل liquid فقط)
     const oldGrid = $("dash-liq-da") ? $("dash-liq-da").closest(".grid") : null;
     if (oldGrid) {
       oldGrid.classList.add("hidden");
@@ -313,39 +495,56 @@
         .filter(x => x.c === "DA" || Math.abs(x.t) > 0.0001);
       g.innerHTML = list.map(x => `
         <button type="button" onclick="openLiquidityBreakdown('${esc(x.c)}')" class="text-right bg-white hover:border-indigo-300 rounded-2xl p-5 border border-slate-200 shadow-sm active:scale-[.98] transition">
-          <div class="flex items-center justify-between mb-1">
+          <div class="flex items-center justify-between mb-1.5">
             <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">السيولة المتاحة (${esc(x.c)})</span>
-            <span class="text-[11px] text-slate-400">تفاصيل ←</span>
+            <span class="text-[11px] text-slate-400">عرض الحسابات ←</span>
           </div>
           <div class="text-3xl font-black tabular-nums ${x.t < 0 ? "text-rose-600" : "text-slate-900"}">${fmt(x.t)} <span class="text-base font-bold text-slate-500">${esc(x.c)}</span></div>
-          <div class="text-[11px] text-slate-400 mt-1">مجموع حسابات «سيولة ونقدية» فقط</div>
+          <div class="text-[11px] text-slate-400 mt-1">الأموال الجاهزة في المحافظ والصناديق</div>
         </button>
       `).join("");
     }
 
-    // 2. إحصائيات المصاريف الشهرية والالتزامات والديون المفصولة
-    const expEl = $("dash-month-exp");
-    if (expEl && engine.monthlyExpenses) {
-      expEl.innerHTML = `${fmt(engine.monthlyExpenses.currentConfirmedDA)} <span class="text-xs font-bold">DA</span>`;
-    }
-    const accrEl = $("dash-month-accrual");
-    if (accrEl && engine.monthlyExpenses) {
-      accrEl.innerHTML = `${fmt(engine.monthlyExpenses.currentAccruedUnconfirmedDA)} <span class="text-xs font-bold">DA</span>`;
-    }
-    const recEl = $("dash-rec-summary");
-    if (recEl && engine.debtSummary) {
-      const rMap = engine.debtSummary.totalReceivableByCur || {};
-      const parts = Object.keys(rMap).filter(c => Math.abs(rMap[c]) > 0.001).map(c => `${fmt(rMap[c])} ${c}`);
-      recEl.textContent = parts.length ? parts.join(" • ") : "0.00 DA";
-    }
-    const payEl = $("dash-pay-summary");
-    if (payEl && engine.debtSummary) {
-      const pMap = engine.debtSummary.totalPayableByCur || {};
-      const parts = Object.keys(pMap).filter(c => Math.abs(pMap[c]) > 0.001).map(c => `${fmt(pMap[c])} ${c}`);
-      payEl.textContent = parts.length ? parts.join(" • ") : "0.00 DA";
+    // تنبيه ذكي عند وجود أي رصيد سيولة سالب
+    const defAlert = $("dash-deficit-alert");
+    const deficits = (engine && engine.liquidDeficits) || [];
+    if (defAlert) {
+      if (deficits.length === 0) {
+        defAlert.classList.add("hidden");
+      } else {
+        defAlert.classList.remove("hidden");
+        defAlert.innerHTML = deficits.map(d => `
+          <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="font-extrabold text-rose-900 text-sm">⚠️ يوجد عجز / دين غير مسدد في «${esc(d.account)}» بقيمة ${fmt(d.deficitAmount)} ${esc(d.currency)}</div>
+              <p class="text-xs text-rose-800">اضغط لتسجيل مصدر المبلغ كـ (دين علينا) أو (رصيد افتتاحي) لتصحيح السيولة.</p>
+            </div>
+            <div class="flex flex-wrap gap-2 shrink-0">
+              <button type="button" onclick="MaliUI.openFixDeficitAsDebt('${esc(d.account).replace(/'/g, "\\'")}', '${esc(d.currency)}', ${d.deficitAmount})" class="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl">تسجيل كـ (دين علينا)</button>
+              <button type="button" onclick="MaliUI.openFixDeficitAsOpening('${esc(d.account).replace(/'/g, "\\'")}', '${esc(d.currency)}', ${d.deficitAmount})" class="px-3 py-2 bg-white hover:bg-slate-50 text-rose-800 border border-rose-300 text-xs font-bold rounded-xl">إضافة رصيد افتتاحي</button>
+            </div>
+          </div>
+        `).join("");
+      }
     }
 
-    // 3. قائمة الأرصدة المصغرة: فصل الالتزامات (payable) عن السيولة والتجارة
+    if ($("dash-month-exp") && engine.monthlyExpenses) {
+      $("dash-month-exp").innerHTML = `${fmt(engine.monthlyExpenses.currentConfirmedDA)} <span class="text-xs font-bold">دج</span>`;
+    }
+    if ($("dash-month-accrual") && engine.monthlyExpenses) {
+      $("dash-month-accrual").innerHTML = `${fmt(engine.monthlyExpenses.currentAccruedUnconfirmedDA)} <span class="text-xs font-bold">دج</span>`;
+    }
+    if ($("dash-rec-summary") && engine.debtSummary) {
+      const rMap = engine.debtSummary.totalReceivableByCur || {};
+      const parts = Object.keys(rMap).filter(c => Math.abs(rMap[c]) > 0.001).map(c => `${fmt(rMap[c])} ${c}`);
+      $("dash-rec-summary").textContent = parts.length ? parts.join(" • ") : "0.00 DA";
+    }
+    if ($("dash-pay-summary") && engine.debtSummary) {
+      const pMap = engine.debtSummary.totalPayableByCur || {};
+      const parts = Object.keys(pMap).filter(c => Math.abs(pMap[c]) > 0.001).map(c => `${fmt(pMap[c])} ${c}`);
+      $("dash-pay-summary").textContent = parts.length ? parts.join(" • ") : "0.00 DA";
+    }
+
     const miniEl = $("dash-accounts-mini");
     if (miniEl) {
       const balEntries = Object.entries(engine.balances).filter(([k, v]) => {
@@ -358,30 +557,28 @@
             const meta = getCatMeta(getCat(acc));
             const costDA = engine.remainingCostDA[k] || 0;
             return `
-              <button type="button" onclick="openAccountTransactionsModal('${esc(acc).replace(/'/g, "\\'")}', '${esc(cur)}')" class="text-right p-2.5 rounded-xl bg-slate-50 hover:bg-indigo-50/60 border border-slate-100 transition">
+              <button type="button" onclick="openAccountTransactionsModal('${esc(acc).replace(/'/g, "\\'")}', '${esc(cur)}')" class="text-right p-3 rounded-xl bg-slate-50 hover:bg-indigo-50/60 border border-slate-100 transition">
                 <div class="flex items-center justify-between gap-1">
-                  <div class="text-[11px] font-bold text-slate-700 truncate">${esc(acc)}</div>
-                  <span class="text-[9px] font-bold px-1.5 py-0.5 rounded border ${meta.badgeClass}">${esc(meta.shortLabel)}</span>
+                  <div class="text-xs font-bold text-slate-800 truncate">${esc(acc)}</div>
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${meta.badgeClass}">${esc(meta.shortLabel)}</span>
                 </div>
-                <div class="text-xs font-black mt-0.5 tabular-nums ${v < 0 ? "text-rose-600" : "text-slate-900"}">${fmt(v)} <span class="text-[10px] text-slate-400">${esc(cur)}</span></div>
-                ${cur !== "DA" && Math.abs(costDA) > 0.01 ? `<div class="text-[10px] text-indigo-600 font-bold tabular-nums">تكلفة متبقية: ${fmt(costDA)} DA</div>` : ""}
+                <div class="text-sm font-black mt-1 tabular-nums ${v < 0 ? "text-rose-600" : "text-slate-900"}">${fmt(v)} <span class="text-[11px] text-slate-400">${esc(cur)}</span></div>
+                ${cur !== "DA" && Math.abs(costDA) > 0.01 ? `<div class="text-[11px] text-indigo-600 font-bold tabular-nums">التكلفة بالدينار: ${fmt(costDA)}</div>` : ""}
               </button>
             `;
           }).join("")
         : `<p class="col-span-2 text-xs text-slate-400 text-center py-6">لا توجد أرصدة نشطة بعد</p>`;
     }
 
-    // 4. تنبيه الاشتراكات في الرئيسية + الشارة الجانبية
     updateSubscriptionsBadgesAndBanner();
+    relocateCloudCardToSettings();
   };
 
   function updateSubscriptionsBadgesAndBanner() {
     if (!global.MaliSubscriptions) return;
     const sum = global.MaliSubscriptions.getSummary();
     const totalAttention = sum.dueManualCount + sum.unconfirmedAccrualCount;
-    const badge = $("sidebar-subs-badge");
-    if (badge) badge.textContent = totalAttention;
-
+    if ($("sidebar-subs-badge")) $("sidebar-subs-badge").textContent = totalAttention;
     const dashAlert = $("dash-subs-alert");
     if (dashAlert) {
       if (totalAttention === 0) {
@@ -389,17 +586,15 @@
       } else {
         dashAlert.classList.remove("hidden");
         const msgs = [];
-        if (sum.dueManualCount > 0) msgs.push(`${sum.dueManualCount} اشتراك مستحق بانتظار تأكيد الدفع`);
-        if (sum.unconfirmedAccrualCount > 0) msgs.push(`${sum.unconfirmedAccrualCount} استحقاق تلقائي غير مؤكد`);
-        const txt = $("dash-subs-alert-text");
-        if (txt) txt.textContent = msgs.join(" و ");
+        if (sum.dueManualCount > 0) msgs.push(`${sum.dueManualCount} اشتراك مستحق بانتظار التأكيد`);
+        if (sum.unconfirmedAccrualCount > 0) msgs.push(`${sum.unconfirmedAccrualCount} التزام مجدول بانتظار الدفع`);
+        if ($("dash-subs-alert-text")) $("dash-subs-alert-text").textContent = msgs.join(" و ");
       }
     }
-    const subPanel = $("subscriptions-panel-host");
-    if (subPanel) global.MaliSubscriptions.renderIntoContainer("subscriptions-panel-host");
+    if ($("subscriptions-panel-host")) global.MaliSubscriptions.renderIntoContainer("subscriptions-panel-host");
   }
 
-  /* ---- ترقية جدول وبطاقات المعاملات (مع حالة التقييم ومصدر التكلفة) ---- */
+  /* ---- عرض المعاملات بلغة واضحة للمستخدم ---- */
   global.renderTransactions = function (enrichedTx) {
     const q = ($("tx-search") ? $("tx-search").value : "").trim().toLowerCase();
     const typeFilter = $("tx-filter-type") ? $("tx-filter-type").value : "";
@@ -413,15 +608,14 @@
       return true;
     }).slice().reverse();
 
-    const tbody = $("tx-table-rows");
-    const mob = $("tx-mobile-cards");
+    const tbody = $("tx-table-rows"), mob = $("tx-mobile-cards");
     if ($("tx-empty")) $("tx-empty").classList.toggle("hidden", list.length > 0);
 
     if (tbody) {
       tbody.innerHTML = list.map(t => {
-        const isUnconfirmedAccrual = t.origin === "ACCRUAL" && !t.accrualConfirmed;
+        const isUnconfirmed = t.origin === "ACCRUAL" && !t.accrualConfirmed;
         return `
-          <tr class="hover:bg-slate-50 ${isUnconfirmedAccrual ? "bg-amber-50/40" : ""}">
+          <tr class="hover:bg-slate-50 ${isUnconfirmed ? "bg-amber-50/40" : ""}">
             <td class="py-3 px-4 text-xs text-slate-500 tabular-nums whitespace-nowrap">${esc(t.Date || "—")}</td>
             <td class="py-3 px-4 space-y-1">
               <div class="text-xs font-extrabold text-slate-800">${esc(t.Type)}</div>
@@ -435,12 +629,12 @@
             <td class="py-3 px-4 text-xs tabular-nums"><span class="font-bold">${fmt(t.SentAmt)} ${esc(t.SentCur)}</span> <span class="text-slate-400">(${esc(t.SentAcc || "—")})</span></td>
             <td class="py-3 px-4 text-xs tabular-nums"><span class="font-bold">${fmt(t.RecAmt)} ${esc(t.RecCur)}</span> <span class="text-slate-400">(${esc(t.RecAcc || "—")})</span></td>
             <td class="py-3 px-4 text-xs tabular-nums font-bold">
-              ${t.pendingReval ? '<span class="text-rose-700">قيد الانتظار</span>' : `${fmt(t.costDA)} DA`}
-              ${t.feeCostDA > 0 ? `<div class="text-[10px] text-slate-500">رسوم مفصولة: ${fmt(t.feeCostDA)} DA</div>` : ""}
-              ${t.fxGainDA !== null ? `<div class="text-[11px] ${t.fxGainDA >= 0 ? "text-emerald-600" : "text-rose-600"}">فرق: ${t.fxGainDA >= 0 ? "+" : ""}${fmt(t.fxGainDA)}</div>` : ""}
+              ${t.pendingReval ? '<span class="text-rose-700">تُحسب عند السداد</span>' : `${fmt(t.costDA)} دج`}
+              ${t.feeCostDA > 0 ? `<div class="text-[10px] text-slate-500">رسوم مفصولة: ${fmt(t.feeCostDA)} دج</div>` : ""}
+              ${t.fxGainDA !== null ? `<div class="text-[11px] ${t.fxGainDA >= 0 ? "text-emerald-600" : "text-rose-600"}">فرق الصرف: ${t.fxGainDA >= 0 ? "+" : ""}${fmt(t.fxGainDA)}</div>` : ""}
             </td>
             <td class="py-3 px-4 text-center whitespace-nowrap">
-              ${isUnconfirmedAccrual ? `<button onclick="MaliSubscriptions.confirmAccrualPayment('${esc(t.ID)}')" class="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg ml-1">تأكيد الدفع</button>` : ""}
+              ${isUnconfirmed ? `<button onclick="MaliSubscriptions.confirmAccrualPayment('${esc(t.ID)}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-lg ml-1">تأكيد الدفع</button>` : ""}
               <button onclick="openEditTransaction('${esc(t.ID)}')" class="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg" title="تعديل"><i data-lucide="pencil" class="w-4 h-4"></i></button>
               <button onclick="deleteTransaction('${esc(t.ID)}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="حذف"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
             </td>
@@ -451,30 +645,30 @@
 
     if (mob) {
       mob.innerHTML = list.map(t => {
-        const isUnconfirmedAccrual = t.origin === "ACCRUAL" && !t.accrualConfirmed;
+        const isUnconfirmed = t.origin === "ACCRUAL" && !t.accrualConfirmed;
         return `
-          <div class="bg-white p-4 rounded-2xl border ${isUnconfirmedAccrual ? "border-amber-300 bg-amber-50/30" : "border-slate-200"} shadow-sm space-y-2">
+          <div class="bg-white p-4 rounded-2xl border ${isUnconfirmed ? "border-amber-300 bg-amber-50/30" : "border-slate-200"} shadow-sm space-y-2.5">
             <div class="flex items-start justify-between gap-2">
               <div class="space-y-1">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-[11px] font-extrabold text-slate-600">${esc(t.Type)}</span>
+                  <span class="text-xs font-extrabold text-slate-700">${esc(t.Type)}</span>
                   ${valuationBadgeHtml(t)}
                 </div>
-                <div class="font-extrabold text-slate-900 text-sm">${esc(t.Desc)}</div>
-                <div class="text-[11px] text-slate-500">${esc(t.Date || "—")} ${t.Person ? `• <strong class="text-indigo-600">${esc(t.Person)}</strong>` : ""}</div>
-                <div class="text-[11px] text-slate-500">${esc(t.costSourceLabel || "")}</div>
+                <div class="font-extrabold text-slate-900">${esc(t.Desc)}</div>
+                <div class="text-xs text-slate-500">${esc(t.Date || "—")} ${t.Person ? `• <strong class="text-indigo-600">${esc(t.Person)}</strong>` : ""}</div>
+                <div class="text-xs text-slate-500">${esc(t.costSourceLabel || "")}</div>
               </div>
               <div class="text-left tabular-nums shrink-0">
-                <div class="font-black text-sm text-slate-900">${fmt(t.SentAmt)} ${esc(t.SentCur)}</div>
-                <div class="text-[10px] text-slate-500">← ${fmt(t.RecAmt)} ${esc(t.RecCur)}</div>
+                <div class="font-black text-slate-900">${fmt(t.SentAmt)} ${esc(t.SentCur)}</div>
+                <div class="text-xs text-slate-500">← ${fmt(t.RecAmt)} ${esc(t.RecCur)}</div>
               </div>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-              <span class="text-slate-500">${esc(t.SentAcc || "—")} ← ${esc(t.RecAcc || "—")} • <strong class="text-slate-800">${t.pendingReval ? "معلّقة" : fmt(t.costDA) + " DA"}</strong></span>
+              <span class="text-slate-600">${esc(t.SentAcc || "—")} ← ${esc(t.RecAcc || "—")} • <strong>${t.pendingReval ? "معلّق" : fmt(t.costDA) + " دج"}</strong></span>
               <div class="flex items-center gap-2">
-                ${isUnconfirmedAccrual ? `<button onclick="MaliSubscriptions.confirmAccrualPayment('${esc(t.ID)}')" class="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-bold text-xs">تأكيد الدفع الفعلي</button>` : ""}
-                <button onclick="openEditTransaction('${esc(t.ID)}')" class="text-indigo-600 font-bold text-xs">تعديل</button>
-                <button onclick="deleteTransaction('${esc(t.ID)}')" class="text-rose-600 font-bold text-xs">حذف</button>
+                ${isUnconfirmed ? `<button onclick="MaliSubscriptions.confirmAccrualPayment('${esc(t.ID)}')" class="px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold text-xs">تأكيد الدفع الفعلي</button>` : ""}
+                <button onclick="openEditTransaction('${esc(t.ID)}')" class="text-indigo-600 font-bold text-xs px-2 py-1">تعديل</button>
+                <button onclick="deleteTransaction('${esc(t.ID)}')" class="text-rose-600 font-bold text-xs px-2 py-1">حذف</button>
               </div>
             </div>
           </div>
@@ -483,7 +677,7 @@
     }
   };
 
-  /* ---- ترقية تبويب الأشخاص والديون (فصل لنا/علينا + مشاركة واتساب) ---- */
+  /* ---- الأشخاص والديون + واتساب ---- */
   global.renderPeople = function (peopleMap) {
     const engine = global.lastEngineResult || {};
     const debtSum = engine.debtSummary || { receivables: [], payables: [] };
@@ -494,17 +688,17 @@
           <div class="font-extrabold text-sm ${isPayable ? "text-rose-800" : "text-sky-800"}">${title}</div>
           ${items.length ? items.map(it => {
             const amt = isPayable ? it.owedAmount : it.amount;
-            return `<div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
+            return `<div class="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
               <button type="button" onclick="openAccountTransactionsModal('${esc(it.account).replace(/'/g, "\\'")}', '${esc(it.currency)}')" class="text-right font-bold text-slate-800 hover:text-indigo-700 text-xs">${esc(it.account)}</button>
               <div class="flex items-center gap-2">
                 <span class="font-black text-xs tabular-nums ${isPayable ? "text-rose-700" : "text-sky-700"}">${fmt(amt)} ${esc(it.currency)}</span>
-                <button type="button" onclick="MaliUI.shareStatementWhatsApp('${esc(it.account).replace(/'/g, "\\'")}')" class="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold">واتساب</button>
+                <button type="button" onclick="MaliUI.shareStatementWhatsApp('${esc(it.account).replace(/'/g, "\\'")}')" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold">واتساب</button>
               </div>
             </div>`;
           }).join("") : '<div class="text-xs text-slate-400 py-2">لا توجد أرصدة مسجلة</div>'}
         </div>`;
-      debtHost.innerHTML = renderSide("ديون لنا / مستحقات (receivable)", debtSum.receivables, false) +
-        renderSide("ديون علينا / التزامات (payable)", debtSum.payables, true);
+      debtHost.innerHTML = renderSide("ديون لنا / مستحقات", debtSum.receivables, false) +
+        renderSide("ديون علينا / التزامات", debtSum.payables, true);
     }
 
     const names = Array.from(new Set([
@@ -536,20 +730,18 @@
             </div>
             <div class="flex gap-2">
               <button onclick="openSettleForPerson('${esc(name).replace(/'/g, "\\'")}')" class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition">تسوية / دفعة</button>
-              <button onclick="MaliUI.shareStatementWhatsApp('${esc(name).replace(/'/g, "\\'")}')" class="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition">مشاركة كشف</button>
+              <button onclick="MaliUI.shareStatementWhatsApp('${esc(name).replace(/'/g, "\\'")}')" class="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition">واتساب</button>
             </div>
           </div>`;
       }).join("");
     }
   };
 
-  /* ---- ترقية جدول الحسابات (التصنيفات الخمسة + زر التعديل + مشاركة كشف) ---- */
+  /* ---- جدول الحسابات والتصنيفات ---- */
   global.renderAccounts = function (balances, remainingCostDA) {
     const tbody = $("accounts-table-rows");
     if (!tbody) return;
-
-    const rows = [];
-    const seen = new Set();
+    const rows = [], seen = new Set();
     Object.keys(balances || {}).sort((a, b) => a.localeCompare(b, "ar")).forEach(k => {
       const [acc, cur] = k.split("|");
       seen.add(acc + "|" + cur);
@@ -566,7 +758,7 @@
     tbody.innerHTML = rows.map(r => {
       const cat = getCat(r.acc), meta = getCatMeta(cat);
       const isPayable = cat === "payable";
-      const displayBal = isPayable && r.bal < 0 ? `التزام: ${fmt(Math.abs(r.bal))}` : fmt(r.bal);
+      const displayBal = isPayable && r.bal < 0 ? `علينا: ${fmt(Math.abs(r.bal))}` : fmt(r.bal);
       return `
         <tr onclick="openAccountTransactionsModal('${esc(r.acc).replace(/'/g, "\\'")}', '${esc(r.cur)}')" class="hover:bg-indigo-50/50 cursor-pointer transition">
           <td class="py-3 px-4">
@@ -575,41 +767,67 @@
           </td>
           <td class="py-3 px-4 text-xs font-bold">${esc(r.cur)}</td>
           <td class="py-3 px-4 font-extrabold tabular-nums ${isPayable ? "text-rose-700" : (r.bal < 0 ? "text-rose-600" : "text-slate-900")}">${displayBal}</td>
-          <td class="py-3 px-4 font-bold tabular-nums text-indigo-700">${fmt(r.costDA)} DA</td>
+          <td class="py-3 px-4 font-bold tabular-nums text-indigo-700">${fmt(r.costDA)} دج</td>
           <td class="py-3 px-4 text-center whitespace-nowrap" onclick="event.stopPropagation()">
-            <button type="button" onclick="MaliUI.openEditAccountModal('${esc(r.acc).replace(/'/g, "\\'")}')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg">تعديل</button>
+            <button type="button" onclick="MaliUI.openEditAccountModal('${esc(r.acc).replace(/'/g, "\\'")}')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg">تعديل</button>
           </td>
-        </tr>
-      `;
+        </tr>`;
     }).join("");
   };
 
-  /* ---- ترقية نافذة تفاصيل الحساب وإضافة الرصيد الافتتاحي ومشاركة واتساب ---- */
+  /* ---- عرض تفاصيل الحساب المنظم (الرصيد + أزرار سريعة + سجل الحركات المرتب) ---- */
   const origOpenAccModal = global.openAccountTransactionsModal;
   global.openAccountTransactionsModal = function (accName, cur) {
     if (typeof origOpenAccModal === "function") origOpenAccModal(accName, cur);
     const meta = getCatMeta(getCat(accName));
-    const titleEl = $("liq-modal-title");
-    if (titleEl) {
-      titleEl.innerHTML = `حساب: ${esc(accName)} (${esc(cur)}) <span class="mr-1 px-2 py-0.5 text-[11px] font-bold rounded-full border ${meta.badgeClass}">${esc(meta.label)}</span>`;
+    const cat = getCat(accName);
+    const engine = global.lastEngineResult || {};
+    const bal = (engine.balances && engine.balances[accName + "|" + cur]) || 0;
+
+    if ($("liq-modal-title")) {
+      $("liq-modal-title").innerHTML = `${esc(accName)} <span class="mr-1 px-2 py-0.5 text-[11px] font-bold rounded-full border ${meta.badgeClass}">${esc(meta.label)}</span>`;
     }
+
     const bar = $("acc-modal-actions-bar");
     if (bar) {
       bar.classList.remove("hidden");
       bar.innerHTML = `
-        <button type="button" onclick="MaliUI.openEditAccountModal('${esc(accName).replace(/'/g, "\\'")}')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-lg">✏️ تعديل الاسم / التصنيف</button>
-        <button type="button" onclick="MaliUI.shareStatementWhatsApp('${esc(accName).replace(/'/g, "\\'")}')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg">📤 مشاركة كشف الحساب (واتساب)</button>
+        <button type="button" onclick="document.getElementById('quick-fix-panel').classList.toggle('hidden')" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl">➕ إضافة رصيد</button>
+        <button type="button" onclick="MaliUI.openEditAccountModal('${esc(accName).replace(/'/g, "\\'")}')" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl">✏️ تعديل الحساب</button>
+        <button type="button" onclick="MaliUI.shareStatementWhatsApp('${esc(accName).replace(/'/g, "\\'")}')" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl">📤 مشاركة كشف واتساب</button>
       `;
     }
+
+    const defBox = $("acc-modal-deficit-hint");
+    if (defBox) {
+      if (cat === "liquid" && bal < -0.001) {
+        const amt = Math.round(Math.abs(bal) * 100) / 100;
+        defBox.classList.remove("hidden");
+        defBox.innerHTML = `
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs space-y-2">
+            <div class="font-extrabold text-rose-900">يوجد عجز/دين غير مسدد بقيمة ${fmt(amt)} ${esc(cur)}</div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="MaliUI.openFixDeficitAsDebt('${esc(accName).replace(/'/g, "\\'")}', '${esc(cur)}', ${amt})" class="px-2.5 py-1.5 bg-rose-600 text-white font-bold rounded-lg">تسجيل كـ (دين علينا)</button>
+              <button type="button" onclick="MaliUI.openFixDeficitAsOpening('${esc(accName).replace(/'/g, "\\'")}', '${esc(cur)}', ${amt})" class="px-2.5 py-1.5 bg-white text-rose-800 border border-rose-300 font-bold rounded-lg">إضافة رصيد افتتاحي</button>
+            </div>
+          </div>`;
+      } else {
+        defBox.classList.add("hidden");
+      }
+    }
+
+    // إبقاء نموذج الرصيد الافتتاحي مطوياً حتى يضغط المستخدم على "➕ إضافة رصيد" أو يكون هناك عجز
+    if ($("quick-fix-panel")) $("quick-fix-panel").classList.add("hidden");
   };
 
   const origOpenLiqModal = global.openLiquidityBreakdown;
   global.openLiquidityBreakdown = function () {
     if ($("acc-modal-actions-bar")) $("acc-modal-actions-bar").classList.add("hidden");
+    if ($("acc-modal-deficit-hint")) $("acc-modal-deficit-hint").classList.add("hidden");
     if (typeof origOpenLiqModal === "function") origOpenLiqModal.apply(this, arguments);
   };
 
-  /* ---- إدارة نموذج الاشتراكات في تبويب الاشتراكات ---- */
+  /* ---- الاشتراكات ---- */
   function populateSubscriptionAccountSelects() {
     const accs = (state.accounts || []).slice();
     const payEl = $("sub-pay-acc"), expEl = $("sub-exp-acc");
@@ -665,18 +883,15 @@
   }
 
   global.MaliUI = {
-    openCategoriesHelpModal,
-    closeCategoriesHelpModal,
-    openEditAccountModal,
-    closeEditAccountModal,
-    saveEditAccount,
-    shareStatementWhatsApp,
-    toggleSubCustomDays,
-    handleSubscriptionSubmit,
-    fillAllCurrencySelects,
-    populateSubscriptionAccountSelects,
-    updateSubscriptionsBadgesAndBanner
+    triggerPwaInstall, openPwaGuideModal, closePwaGuideModal,
+    openCategoriesHelpModal, closeCategoriesHelpModal,
+    openEditAccountModal, closeEditAccountModal, saveEditAccount,
+    shareStatementWhatsApp, openFixDeficitAsDebt, openFixDeficitAsOpening,
+    toggleSubCustomDays, handleSubscriptionSubmit,
+    fillAllCurrencySelects, populateSubscriptionAccountSelects, updateSubscriptionsBadgesAndBanner
   };
+  global.triggerPwaInstall = triggerPwaInstall;
+  global.closePwaGuideModal = closePwaGuideModal;
   global.openCategoriesHelpModal = openCategoriesHelpModal;
   global.closeCategoriesHelpModal = closeCategoriesHelpModal;
   global.closeEditAccountModal = closeEditAccountModal;
@@ -690,6 +905,7 @@
     populateSubscriptionAccountSelects();
     const res = typeof origRenderAll === "function" ? origRenderAll.apply(this, arguments) : undefined;
     updateSubscriptionsBadgesAndBanner();
+    relocateCloudCardToSettings();
     return res;
   };
 
@@ -698,6 +914,8 @@
     fillAllCurrencySelects();
     populateSubscriptionAccountSelects();
     if ($("sub-due") && !$("sub-due").value) $("sub-due").value = new Date().toISOString().slice(0, 10);
+    refreshInstallButtons();
+    relocateCloudCardToSettings();
     updateSubscriptionsBadgesAndBanner();
-  }, 10));
+  }, 20));
 })(window);

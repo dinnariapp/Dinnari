@@ -1,13 +1,17 @@
 {
-  "name": "Dinari - إدارة المعاملات المالية",
+  "id": "./",
+  "name": "Dinari - إدارة المال والمخزون",
   "short_name": "Dinari",
+  "description": "نظام ذكي لإدارة السيولة، التجارة، الديون، والاشتراكات بدون تعقيد.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#f8fafc",
   "theme_color": "#4f46e5",
   "dir": "rtl",
   "lang": "ar",
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "icons/icon-192.png",
@@ -27,7 +31,5 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ],
-  "id": "./",
-  "prefer_related_applications": false
+  ]
 }
