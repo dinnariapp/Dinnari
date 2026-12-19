@@ -1,7 +1,7 @@
 /* ============================================================================
  * Dinari — نظام الاشتراكات والدخل الدوري الذكي (subscriptions.js)
  * يدعم نوعين مستقلين:
- *  1) مصروف / التزام دوري (entryKind: "expense"):
+ *  1) مصروف / اشتراك دوري (entryKind: "expense"):
  *     - manual_confirm: تنبيه عند الموعد ولا يُخصم إلا عند «تأكيد الدفع».
  *     - auto_accrual: قيد تلقائي بوسم origin: "ACCRUAL" حتى «تأكيد الدفع الفعلي».
  *  2) دخل / راتب دوري (entryKind: "income"):
@@ -213,7 +213,7 @@
         }
       : {
           ID: txId, Date: dateStr, Type: "مصروف",
-          Desc: (isAccrual ? "التزام مجدول: " : "سداد اشتراك: ") + sub.name + " (" + cycleDate + ")",
+          Desc: (isAccrual ? "اشتراك مجدول: " : "سداد اشتراك: ") + sub.name + " (" + cycleDate + ")",
           Person: sub.provider || "",
           SentAmt: sub.amount, SentCur: sub.currency, SentAcc: sub.paymentAccount,
           RecAmt: sub.amount, RecCur: sub.currency, RecAcc: sub.expenseAccount || "مصاريف",
@@ -421,7 +421,7 @@
         const isInc = s.entryKind === "income";
         html += `<div class="bg-white rounded-xl p-3 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <div class="font-extrabold text-slate-900 text-sm">${isInc ? "💰 دخل دوري:" : "🧾 التزام:"} ${escHtml(s.name)} • <span class="${isInc ? "text-emerald-700" : "text-indigo-700"} tabular-nums">${fmtNum(s.amount)} ${escHtml(s.currency)}</span></div>
+            <div class="font-extrabold text-slate-900 text-sm">${isInc ? "💰 دخل دوري:" : "🧾 اشتراك دوري:"} ${escHtml(s.name)} • <span class="${isInc ? "text-emerald-700" : "text-indigo-700"} tabular-nums">${fmtNum(s.amount)} ${escHtml(s.currency)}</span></div>
             <div class="text-xs text-slate-500">الموعد: ${escHtml(s.nextDueDate)} • ${isInc ? "إلى حساب:" : "من حساب:"} ${escHtml(s.paymentAccount)}</div>
           </div>
           <div class="flex gap-2">
@@ -440,8 +440,8 @@
         const isInc = tx.origin === "ACCRUAL_INCOME";
         html += `<div class="bg-white rounded-xl p-3 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <div class="font-extrabold text-slate-900 text-sm">${escHtml(tx.Desc || (isInc ? "دخل منتظر" : "التزام مجدول"))}
-              <span class="px-2 py-0.5 text-[10px] rounded-full ${isInc ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${isInc ? "دخل منتظر بانتظار الاستلام" : "التزام مجدول بانتظار الدفع"}</span></div>
+            <div class="font-extrabold text-slate-900 text-sm">${escHtml(tx.Desc || (isInc ? "دخل منتظر" : "اشتراك مجدول"))}
+              <span class="px-2 py-0.5 text-[10px] rounded-full ${isInc ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${isInc ? "دخل منتظر بانتظار الاستلام" : "اشتراك مجدول بانتظار الدفع"}</span></div>
             <div class="text-xs text-slate-500">${escHtml(cleanDate(tx.Date))} • ${fmtNum(tx.RecAmt || tx.SentAmt)} ${escHtml(tx.RecCur || tx.SentCur)} • الحساب: ${escHtml(isInc ? (tx.RecAcc || "—") : (tx.SentAcc || "—"))}</div>
           </div>
           <button type="button" onclick="MaliSubscriptions.confirmAccrualPayment('${txId}')" class="px-3 py-1.5 ${isInc ? "bg-emerald-600 hover:bg-emerald-700" : "bg-indigo-600 hover:bg-indigo-700"} text-white text-xs font-bold rounded-lg shrink-0">${isInc ? "تأكيد الاستلام الفعلي" : "تأكيد الدفع الفعلي"}</button></div>`;
@@ -457,9 +457,9 @@
         const isInc = sub.entryKind === "income";
         const kindBadge = isInc
           ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">دخل / راتب دوري</span>`
-          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">مصروف / التزام دوري</span>`;
+          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">مصروف / اشتراك دوري</span>`;
         const modeBadge = sub.processingMode === "auto_accrual"
-          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">${isInc ? "قيد دخل منتظر تلقائي" : "قيد التزام مجدول تلقائي"}</span>`
+          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">${isInc ? "قيد دخل منتظر تلقائي" : "قيد اشتراك مجدول تلقائي"}</span>`
           : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">تنبيه يدوي عند الموعد</span>`;
         const stBadge = sub.active
           ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">نشط</span>`

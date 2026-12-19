@@ -165,7 +165,7 @@
         <div id="dash-audit-alert" class="hidden bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 class="text-sm font-extrabold text-indigo-950">📋 حان موعد الجرد السريع الدوري للأرصدة</h3>
-            <p class="text-xs text-indigo-700">قارن الرصيد الفعلي الموجود لديك الآن بالرصيد المسجل في النظام لتسوية أي فروقات.</p>
+            <p class="text-xs text-indigo-700">قارن الرصيد الفعلي الموجود لديك الآن بالرصيد المسجل لتسوية أي فروقات.</p>
           </div>
           <button onclick="switchTab('audit')" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shrink-0 transition">بدء الجرد السريع ←</button>
         </div>
@@ -193,11 +193,11 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <button type="button" onclick="switchTab('people')" class="text-right bg-white rounded-2xl p-4 border border-sky-200 shadow-sm hover:border-sky-400 transition">
+          <button type="button" onclick="MaliUI.focusDebtsSection('receivable')" class="text-right bg-white rounded-2xl p-4 border border-sky-200 shadow-sm hover:border-sky-400 transition">
             <div class="text-xs font-bold text-sky-700">ديون لنا (مستحقات)</div>
             <div id="dash-rec-summary" class="text-base font-black text-slate-900 mt-1 tabular-nums">0.00 DA</div>
           </button>
-          <button type="button" onclick="switchTab('people')" class="text-right bg-white rounded-2xl p-4 border border-rose-200 shadow-sm hover:border-rose-400 transition">
+          <button type="button" onclick="MaliUI.focusDebtsSection('payable')" class="text-right bg-white rounded-2xl p-4 border border-rose-200 shadow-sm hover:border-rose-400 transition">
             <div class="text-xs font-bold text-rose-700">ديون علينا (التزامات)</div>
             <div id="dash-pay-summary" class="text-base font-black text-rose-700 mt-1 tabular-nums">0.00 DA</div>
           </button>
@@ -283,13 +283,24 @@
 
       <!-- TAB 3: PEOPLE & DEBTS -->
       <section id="tab-people" class="hidden fade-in space-y-5">
+        <!-- أزرار اختصارات الديون العلوية -->
+        <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-slate-700">تصفية سريعة للديون:</div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="debt-filter-btn-all" onclick="MaliUI.setDebtFilter('all', true)" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 text-white shadow-sm transition">الكل</button>
+            <button type="button" id="debt-filter-btn-receivable" onclick="MaliUI.setDebtFilter('receivable', true)" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition">ديون لنا (مستحقات)</button>
+            <button type="button" id="debt-filter-btn-payable" onclick="MaliUI.setDebtFilter('payable', true)" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition">ديون علينا (التزامات)</button>
+          </div>
+        </div>
+
         <div id="debts-accounts-breakdown" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-          <h3 class="text-base font-extrabold text-slate-900 mb-3 flex items-center gap-2"><i data-lucide="user-plus" class="w-4 h-4 text-indigo-600"></i>إضافة / تحديث بيانات شخص</h3>
+          <h3 class="text-base font-extrabold text-slate-900 mb-3 flex items-center gap-2"><i data-lucide="user-plus" class="w-4 h-4 text-indigo-600"></i>إضافة / تحديث بيانات شخص (للبريد التلقائي وواتساب)</h3>
           <form onsubmit="savePersonContact(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <input type="text" id="p-name" list="people-datalist" required placeholder="اسم الشخص أو الجهة" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
-            <input type="email" id="p-email" placeholder="البريد الإلكتروني (اختياري)" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
-            <input type="text" id="p-phone" placeholder="رقم الهاتف" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
+            <input type="email" id="p-email" placeholder="البريد الإلكتروني (للتذكير التلقائي)" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
+            <input type="text" id="p-phone" placeholder="رقم الهاتف (لواتساب)" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
             <button type="submit" class="py-2 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition">حفظ الشخص</button>
           </form>
         </div>
@@ -298,9 +309,15 @@
 
       <!-- TAB 4: REMINDERS -->
       <section id="tab-reminders" class="hidden fade-in space-y-4">
-        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div><h3 class="text-base font-extrabold text-slate-900">جدول التذكيرات ومواعيد السداد</h3><p class="text-xs text-slate-500">ديونك وأماناتك. يذكّرك التطبيق بما عليك، ويجهّز لك رسالة جاهزة لمن عنده لك مال.</p></div>
-          <span id="rem-active-count" class="text-xs font-extrabold bg-amber-50 text-amber-700 px-3 py-1 rounded-full self-start sm:self-auto">0 نشط</span>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">جدول التذكيرات ومواعيد السداد</h3>
+            <p class="text-xs text-slate-500">تذكير دوري تلقائي بالبريد الإلكتروني وواتساب عند حلول الاستحقاق، ويتوقف تلقائياً عند السداد أو التأجيل.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <span id="rem-active-count" class="text-xs font-extrabold bg-amber-50 text-amber-700 px-3 py-1.5 rounded-full">0 نشط</span>
+            <button type="button" onclick="MaliReminders.checkAndTriggerDueEmails(true)" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition">📧 فحص وإرسال التذكيرات المستحقة بالبريد الآن</button>
+          </div>
         </div>
         <div id="reminders-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
       </section>
@@ -310,12 +327,12 @@
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div>
             <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="calendar-sync" class="w-5 h-5 text-indigo-600"></i>إضافة اشتراك أو راتب / دخل دوري</h3>
-            <p class="text-xs text-slate-500 mt-0.5">حدد نوع البند (مصروف دوري أو دخل/راتب دوري) وطريقة المعالجة المستقلة عند حلول الموعد.</p>
+            <p class="text-xs text-slate-500 mt-0.5">حدد نوع البند (مصروف / اشتراك دوري أو دخل / راتب دوري) وطريقة المعالجة المستقلة عند حلول الموعد.</p>
           </div>
           <form id="sub-form" onsubmit="handleSubscriptionSubmit(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <input type="hidden" id="sub-edit-id" value="" />
             <select id="sub-kind" onchange="toggleSubKindFields()" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl font-extrabold">
-              <option value="expense">🧾 مصروف / التزام دوري</option>
+              <option value="expense">🧾 مصروف / اشتراك دوري</option>
               <option value="income">💰 دخل / راتب دوري</option>
             </select>
             <input type="text" id="sub-name" required placeholder="اسم الاشتراك أو الدخل" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
@@ -363,13 +380,10 @@
               <input type="number" min="1" id="audit-rem-days" value="14" class="w-20 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg tabular-nums">
               <span class="text-xs text-slate-600">يوماً</span>
             </div>
-            <div class="sm:col-span-3">
-              <input type="date" id="audit-rem-next" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg">
-            </div>
+            <div class="sm:col-span-3"><input type="date" id="audit-rem-next" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"></div>
             <button type="submit" class="sm:col-span-2 py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg">حفظ التذكير</button>
           </form>
         </div>
-
         <div id="audit-rows-host" class="space-y-3"></div>
       </section>
 
@@ -377,32 +391,15 @@
       <section id="tab-performance" class="hidden fade-in space-y-5">
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 class="text-base font-extrabold text-slate-900">📊 معدل الادخار الشهري (الشهر الحالي)</h3>
-              <p class="text-xs text-slate-500 mt-0.5">مقارنة الدخل المؤكد بالمصاريف المؤكدة (دون الأرصدة الافتتاحية أو الالتزامات غير المؤكدة).</p>
-            </div>
+            <div><h3 class="text-base font-extrabold text-slate-900">📊 معدل الادخار الشهري (الشهر الحالي)</h3><p class="text-xs text-slate-500 mt-0.5">مقارنة الدخل المؤكد بالمصاريف المؤكدة (دون الأرصدة الافتتاحية أو الالتزامات غير المؤكدة).</p></div>
             <span id="perf-rate-badge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">نسبة التوفير: 0%</span>
           </div>
-
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
-              <div class="text-xs font-bold text-emerald-800">إجمالي الدخل المؤكد</div>
-              <div id="perf-inc" class="text-xl font-black text-emerald-900 mt-1 tabular-nums">0.00 دج</div>
-            </div>
-            <div class="p-4 rounded-xl bg-rose-50/70 border border-rose-200">
-              <div class="text-xs font-bold text-rose-800">إجمالي المصاريف المؤكدة</div>
-              <div id="perf-exp" class="text-xl font-black text-rose-900 mt-1 tabular-nums">0.00 دج</div>
-            </div>
-            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <div class="text-xs font-bold text-slate-600">صافي التوفير الشهري</div>
-              <div id="perf-sav" class="text-xl font-black text-slate-900 mt-1 tabular-nums">0.00 دج</div>
-            </div>
+            <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200"><div class="text-xs font-bold text-emerald-800">إجمالي الدخل المؤكد</div><div id="perf-inc" class="text-xl font-black text-emerald-900 mt-1 tabular-nums">0.00 دج</div></div>
+            <div class="p-4 rounded-xl bg-rose-50/70 border border-rose-200"><div class="text-xs font-bold text-rose-800">إجمالي المصاريف المؤكدة</div><div id="perf-exp" class="text-xl font-black text-rose-900 mt-1 tabular-nums">0.00 دج</div></div>
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><div class="text-xs font-bold text-slate-600">صافي التوفير الشهري</div><div id="perf-sav" class="text-xl font-black text-slate-900 mt-1 tabular-nums">0.00 دج</div></div>
           </div>
-
-          <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-            <div id="perf-savings-bar" class="h-full bg-emerald-500 rounded-full transition-all" style="width:0%"></div>
-          </div>
-
+          <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden"><div id="perf-savings-bar" class="h-full bg-emerald-500 rounded-full transition-all" style="width:0%"></div></div>
           <div id="perf-overspend-alert"></div>
         </div>
 
@@ -411,22 +408,12 @@
             <h3 class="text-base font-extrabold text-slate-900">🔎 أكبر بنود الصرف خلال الشهر</h3>
             <div id="perf-top-expenses" class="space-y-3"></div>
           </div>
-
           <div class="lg:col-span-6 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
             <h3 class="text-base font-extrabold text-slate-900">📈 أداء التجارة ونمو السيولة عبر الأشهر</h3>
             <div class="grid grid-cols-3 gap-2.5 text-center">
-              <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
-                <div class="text-[11px] font-bold text-emerald-700">أرباح التجارة</div>
-                <div id="perf-trade-profit" class="text-sm font-black text-emerald-900 mt-1 tabular-nums">0.00 دج</div>
-              </div>
-              <div class="p-3 rounded-xl bg-sky-50 border border-sky-100">
-                <div class="text-[11px] font-bold text-sky-700">فروق الصرف</div>
-                <div id="perf-fx-profit" class="text-sm font-black text-sky-900 mt-1 tabular-nums">0.00 دج</div>
-              </div>
-              <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-100">
-                <div class="text-[11px] font-bold text-indigo-700">مخزون التجارة</div>
-                <div id="perf-trade-stock" class="text-sm font-black text-indigo-900 mt-1 tabular-nums">0.00 دج</div>
-              </div>
+              <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-100"><div class="text-[11px] font-bold text-emerald-700">أرباح التجارة</div><div id="perf-trade-profit" class="text-sm font-black text-emerald-900 mt-1 tabular-nums">0.00 دج</div></div>
+              <div class="p-3 rounded-xl bg-sky-50 border border-sky-100"><div class="text-[11px] font-bold text-sky-700">فروق الصرف</div><div id="perf-fx-profit" class="text-sm font-black text-sky-900 mt-1 tabular-nums">0.00 دج</div></div>
+              <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-100"><div class="text-[11px] font-bold text-indigo-700">مخزون التجارة</div><div id="perf-trade-stock" class="text-sm font-black text-indigo-900 mt-1 tabular-nums">0.00 دج</div></div>
             </div>
             <div id="perf-monthly-chart" class="space-y-2.5 max-h-72 overflow-y-auto"></div>
           </div>
@@ -437,13 +424,9 @@
       <section id="tab-accounts" class="hidden fade-in space-y-6">
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="plus-square" class="w-5 h-5 text-indigo-600"></i>إضافة حساب جديد</h3>
-              <p class="text-xs text-slate-500 mt-0.5">اكتب اسم الحساب بحريتك، ثم حدد تصنيفه المحاسبي بدقة.</p>
-            </div>
+            <div><h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="plus-square" class="w-5 h-5 text-indigo-600"></i>إضافة حساب جديد</h3><p class="text-xs text-slate-500 mt-0.5">اكتب اسم الحساب بحريتك، ثم حدد تصنيفه المحاسبي بدقة.</p></div>
             <button type="button" onclick="openCategoriesHelpModal()" class="px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-extrabold transition">؟ ما الفرق بين التصنيفات؟</button>
           </div>
-
           <form onsubmit="addAccount(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <input type="text" id="acc-name" required placeholder="اسم الحساب (مثلاً: صندوق المحل، بينانس، دين المورد علي)" class="sm:col-span-5 px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl">
             <select id="acc-cat" required class="sm:col-span-4 px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl font-bold">
@@ -453,10 +436,7 @@
               <option value="payable">ديون علينا / التزامات (قروض ومستحقات للموردين)</option>
               <option value="expense">مصاريف واستهلاك (إيجار، فواتير، نقل)</option>
             </select>
-            <div class="sm:col-span-3 flex gap-2">
-              <select id="acc-cur" class="w-24 px-2 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"></select>
-              <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition">إضافة</button>
-            </div>
+            <div class="sm:col-span-3 flex gap-2"><select id="acc-cur" class="w-24 px-2 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"></select><button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition">إضافة</button></div>
           </form>
         </div>
 
@@ -465,13 +445,7 @@
           <div class="overflow-x-auto">
             <table class="w-full text-sm text-right">
               <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                <tr>
-                  <th class="py-3 px-4">الحساب والتصنيف</th>
-                  <th class="py-3 px-4">العملة</th>
-                  <th class="py-3 px-4">الرصيد الحالي</th>
-                  <th class="py-3 px-4">التكلفة المتبقية بالدينار</th>
-                  <th class="py-3 px-4 text-center">إدارة</th>
-                </tr>
+                <tr><th class="py-3 px-4">الحساب والتصنيف</th><th class="py-3 px-4">العملة</th><th class="py-3 px-4">الرصيد الحالي</th><th class="py-3 px-4">التكلفة المتبقية بالدينار</th><th class="py-3 px-4 text-center">إدارة</th></tr>
               </thead>
               <tbody id="accounts-table-rows" class="divide-y divide-slate-100"></tbody>
             </table>
@@ -482,31 +456,19 @@
       <!-- TAB 9: SETTINGS, CURRENCIES & CLOUD -->
       <section id="tab-settings" class="hidden fade-in space-y-6">
         <div id="settings-install-card" class="bg-gradient-to-l from-indigo-50 to-white rounded-2xl p-5 border border-indigo-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 class="text-base font-extrabold text-indigo-950">📲 تثبيت التطبيق على الهاتف</h3>
-            <p id="settings-install-desc" class="text-xs text-slate-600 mt-0.5">ثبّت التطبيق على الشاشة الرئيسية ليعمل بسرعة وبدون إنترنت.</p>
-          </div>
+          <div><h3 class="text-base font-extrabold text-indigo-950">📲 تثبيت التطبيق على الهاتف</h3><p id="settings-install-desc" class="text-xs text-slate-600 mt-0.5">ثبّت التطبيق على الشاشة الرئيسية ليعمل بسرعة وبدون إنترنت.</p></div>
           <button id="settings-install-btn" onclick="triggerPwaInstall()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl shadow-sm shrink-0 transition">📲 تثبيت التطبيق على الهاتف</button>
         </div>
 
-        <!-- إدارة العملات والعملة الافتراضية -->
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h3 class="text-base font-extrabold text-slate-900">💱 إدارة العملات والعملة الافتراضية</h3>
-              <p class="text-xs text-slate-500 mt-0.5">حدد العملة الافتراضية عند إضافة أي معاملة أو حساب، واحذف العملات غير المستخدمة.</p>
-            </div>
-            <div class="flex items-center gap-2">
-              <label class="text-xs font-bold text-slate-700">العملة الافتراضية:</label>
-              <select id="default-currency-select" onchange="MaliUI.chooseDefaultCurrency(this.value)" class="px-3 py-1.5 text-xs font-extrabold bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl"></select>
-            </div>
+            <div><h3 class="text-base font-extrabold text-slate-900">💱 إدارة العملات والعملة الافتراضية</h3><p class="text-xs text-slate-500 mt-0.5">حدد العملة الافتراضية عند إضافة أي معاملة أو حساب، واحذف العملات غير المستخدمة.</p></div>
+            <div class="flex items-center gap-2"><label class="text-xs font-bold text-slate-700">العملة الافتراضية:</label><select id="default-currency-select" onchange="MaliUI.chooseDefaultCurrency(this.value)" class="px-3 py-1.5 text-xs font-extrabold bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl"></select></div>
           </div>
-
           <form onsubmit="MaliUI.addCurrencyFromSettings(event)" class="flex gap-2">
             <input type="text" id="new-cur-input" required placeholder="أضف عملة جديدة (مثل: GBP، SAR، TRY...)" class="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
             <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl">إضافة عملة</button>
           </form>
-
           <div id="currencies-list-host" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
         </div>
 
@@ -514,10 +476,7 @@
 
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="shield-check" class="w-5 h-5 text-indigo-600"></i>الجهاز، النسخ الاحتياطي، وإدارة البيانات</h3>
-              <p class="text-xs text-slate-500 mt-0.5">معلومات الجهاز والربط والنسخ الاحتياطي.</p>
-            </div>
+            <div><h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="shield-check" class="w-5 h-5 text-indigo-600"></i>الجهاز، البريد التلقائي، والنسخ الاحتياطي</h3><p class="text-xs text-slate-500 mt-0.5">معلومات الجهاز والربط مع Google Apps Script والنسخ الاحتياطي.</p></div>
             <div class="text-left text-xs bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
               <div><strong>الإيميل المربوط:</strong> <span id="detail-bound-email" class="text-indigo-700 font-bold">—</span></div>
               <div><strong>معرف الجهاز:</strong> <span id="detail-device-id" class="font-mono text-slate-600">—</span></div>
@@ -531,7 +490,7 @@
           </div>
 
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">رابط Apps Script (بديل اختياري)</label>
+            <label class="block text-xs font-bold text-slate-700 mb-1">رابط Apps Script (للبريد التلقائي أو قاعدة البيانات)</label>
             <div class="flex flex-col sm:flex-row gap-2">
               <input type="url" id="webapp-url-input" dir="ltr" class="flex-1 px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl">
               <button onclick="saveWebAppUrl()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl transition">حفظ</button>
@@ -585,10 +544,7 @@
 
       <form id="tx-form" onsubmit="handleTransactionSubmit(event)" class="p-5 space-y-4">
         <input type="hidden" id="tx-edit-id" value="" />
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">التاريخ</label>
-          <input type="date" id="tx-date" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl">
-        </div>
+        <div><label class="block text-xs font-bold text-slate-700 mb-1">التاريخ</label><input type="date" id="tx-date" required class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></div>
 
         <div class="p-3.5 rounded-xl bg-rose-50/60 border border-rose-100 space-y-2">
           <div class="text-xs font-extrabold text-rose-700">من حساب (المرسل — اتركه فارغاً عند الشراء بالدين أو الدخل)</div>
@@ -653,11 +609,12 @@
           <div id="smart-clarify-options" class="flex flex-wrap gap-2"></div>
         </div>
 
+        <!-- إظهار خانة تكرار التذكير بالأيام في نموذج المعاملة -->
         <div id="tx-due-box" class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2.5">
-          <div class="text-xs font-extrabold text-amber-900">موعد السداد (اختياري)</div>
+          <div class="text-xs font-extrabold text-amber-900">موعد السداد والتذكير التلقائي بالبريد (اختياري)</div>
           <div class="grid grid-cols-2 gap-2.5">
             <div><label class="block text-[11px] font-bold text-amber-800 mb-1">تاريخ الاستحقاق</label><input type="date" id="tx-due-date" class="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-200 rounded-lg"></div>
-            <div class="hidden"><label class="block text-[11px] font-bold text-amber-800 mb-1">تكرار كل (أيام)</label><input type="number" min="1" id="tx-repeat-days" value="3" class="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-200 rounded-lg tabular-nums"></div>
+            <div><label class="block text-[11px] font-bold text-amber-800 mb-1">تكرار التذكير كل (أيام)</label><input type="number" min="1" id="tx-repeat-days" value="3" class="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-200 rounded-lg tabular-nums"></div>
           </div>
         </div>
 
@@ -778,7 +735,7 @@
   </div>
 
   <script>
-    const APP_BUILD_ID = "2026-12-22-v11.0";
+    const APP_BUILD_ID = "2026-12-23-v12.0";
     const DEFAULT_WEBAPP_URL = "";
     const STORAGE_KEYS = {
       BUILD: "mali_seen_build_id",
