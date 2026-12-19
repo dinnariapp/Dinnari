@@ -1,5 +1,5 @@
-const CACHE = "dinari-shell-v4";
-const SHELL = ["./", "./index.html", "./tailwind.css", "./fonts.css", "./lucide.min.js", "./cloud.js", "./manifest.json",
+const CACHE = "dinari-shell-v7";
+const SHELL = ["./", "./index.html", "./tailwind.css", "./fonts.css", "./lucide.min.js", "./cloud.js", "./engine2.js", "./ui.js", "./reminders.js", "./manifest.json",
   "./icons/icon-192.png", "./icons/icon-512.png",
   "./fonts/cairo-arabic-400-normal.woff2", "./fonts/cairo-arabic-700-normal.woff2", "./fonts/cairo-arabic-800-normal.woff2",
   "./fonts/cairo-latin-400-normal.woff2", "./fonts/cairo-latin-700-normal.woff2"];

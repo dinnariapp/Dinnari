@@ -265,7 +265,7 @@ input,select,textarea{font-size:16px!important}
             <option value="مصروف">مصروف</option>
             <option value="دخل">دخل</option>
             <option value="شراء عملة-تجارة">شراء عملة-تجارة</option>
-            <option value="شراء عملة-أليكسبراس">شراء عملة-أليكسبراس</option>
+            
             <option value="تسوية">تسوية</option>
           </select>
         </div>
@@ -474,7 +474,7 @@ input,select,textarea{font-size:16px!important}
               <option value="مصروف">مصروف</option>
               <option value="دخل">دخل</option>
               <option value="شراء عملة-تجارة">شراء عملة-تجارة</option>
-              <option value="شراء عملة-أليكسبراس">شراء عملة-أليكسبراس</option>
+              
               <option value="تسوية">تسوية</option>
             </select>
           </div>
@@ -943,9 +943,7 @@ input,select,textarea{font-size:16px!important}
           impliedRateByCur[tx.SentCur] = tx.RecAmt / tx.SentAmt;
         }
       }
-      if (!impliedRateByCur.USD && impliedRateByCur.EUR) {
-        impliedRateByCur.USD = impliedRateByCur.EUR * 0.915;
-      }
+
 
       const rowMeta = normalized.map(tx => {
         const { SentAmt: sAmt, SentCur: sCur, SentAcc: sAcc, RecAmt: rAmt, RecCur: rCur, RecAcc: rAcc, Person: person, Desc: desc, Type: type } = tx;
@@ -1102,7 +1100,7 @@ input,select,textarea{font-size:16px!important}
             }
           } else {
             effectiveCostDA = createdLot.totalCostDA !== null ? Number(createdLot.totalCostDA.toFixed(2)) : Number(costOutDA.toFixed(2));
-            if (isTradeAccountOrDesc(tx.RecAcc, tx.Desc, tx.Type) && effectiveCostDA > 0) {
+            if (isTradeAccountOrDesc(tx.RecAcc, tx.Desc, tx.Type) && effectiveCostDA > 0 && !(settledDebtCostDA > 0) && tx.Type !== "تسوية") {
               totalTradeCostDA += effectiveCostDA;
             }
           }
@@ -1953,6 +1951,9 @@ input,select,textarea{font-size:16px!important}
 
     window.addEventListener("DOMContentLoaded", initApp);
   </script>
+  <script src="engine2.js"></script>
   <script src="cloud.js"></script>
+  <script src="ui.js"></script>
+  <script src="reminders.js"></script>
 </body>
 </html>
