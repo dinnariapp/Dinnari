@@ -283,7 +283,6 @@
 
       <!-- TAB 3: PEOPLE & DEBTS -->
       <section id="tab-people" class="hidden fade-in space-y-5">
-        <!-- أزرار اختصارات الديون العلوية -->
         <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2">
           <div class="text-xs font-extrabold text-slate-700">تصفية سريعة للديون:</div>
           <div class="flex flex-wrap gap-2">
@@ -366,7 +365,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-base font-extrabold text-slate-900">📋 الجرد السريع وتسوية الأرصدة</h3>
-              <p class="text-xs text-slate-500 mt-0.5">أدخل الرصيد الفعلي الموجود لديك الآن، وسيحسب التطبيق الفرق ويسوّيه بضغطة زر أو بتفصيله لبنود.</p>
+              <p class="text-xs text-slate-500 mt-0.5">أدخل الرصيد الفعلي الموجود لديك الآن، وتُحفظ مسوداتك تلقائياً دون أن تفقدها عند تحديث الصفحة.</p>
             </div>
             <div class="text-xs text-slate-500">آخر جرد: <strong id="audit-last-label" class="text-slate-800">—</strong></div>
           </div>
@@ -503,10 +502,11 @@
             <div id="sync-diag-text">جاهز للمزامنة.</div>
           </div>
 
-          <div class="flex flex-wrap gap-2 pt-1">
+          <div class="flex flex-wrap items-center gap-2 pt-1">
             <button onclick="checkForNewBuild(true)" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl">فحص التحديث الآن</button>
             <button onclick="exportCSV()" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">تصدير جدول Excel (CSV)</button>
             <button onclick="exportJSON()" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">نسخة احتياطية JSON</button>
+            <a href="privacy.html" target="_blank" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">سياسة الخصوصية</a>
             <button onclick="clearLocalData()" class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-xl mr-auto">إعادة تحميل البيانات</button>
           </div>
         </div>
@@ -609,7 +609,6 @@
           <div id="smart-clarify-options" class="flex flex-wrap gap-2"></div>
         </div>
 
-        <!-- إظهار خانة تكرار التذكير بالأيام في نموذج المعاملة -->
         <div id="tx-due-box" class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2.5">
           <div class="text-xs font-extrabold text-amber-900">موعد السداد والتذكير التلقائي بالبريد (اختياري)</div>
           <div class="grid grid-cols-2 gap-2.5">
@@ -735,8 +734,9 @@
   </div>
 
   <script>
-    const APP_BUILD_ID = "2026-12-23-v12.0";
+    const APP_BUILD_ID = "2026-12-24-v13.0";
     const DEFAULT_WEBAPP_URL = "";
+    const VALID_TABS = ["dashboard", "transactions", "people", "reminders", "subscriptions", "audit", "performance", "accounts", "settings"];
     const STORAGE_KEYS = {
       BUILD: "mali_seen_build_id",
       TX: "mali_v8_tx",
@@ -768,8 +768,10 @@
       transactions: [], accounts: [...DEFAULT_ACCOUNTS], peopleContacts: [], reminders: [], subscriptions: [],
       webAppUrl: DEFAULT_WEBAPP_URL, licenseEmail: "", licenseWebAppUrl: "", deviceId: "", deviceApproved: false, paymentDueMsg: ""
     };
+    window.state = state;
 
     let lastEngineResult = null;
+    window.lastEngineResult = null;
     let pendingClarificationTx = null;
     let isCheckingBuild = false;
 
@@ -798,7 +800,7 @@
       if (!navigator.onLine || isCheckingBuild) return;
       isCheckingBuild = true;
       try {
-        const baseUrl = window.location.href.split("?")[0];
+        const baseUrl = window.location.href.split("#")[0].split("?")[0];
         const resp = await fetch(`${baseUrl}?build_check=${Date.now()}`, { cache: "no-store" });
         if (!resp.ok) return;
         const htmlText = await resp.text();
@@ -808,7 +810,8 @@
         if (remoteBuild && remoteBuild !== APP_BUILD_ID) {
           localStorage.setItem(STORAGE_KEYS.BUILD, remoteBuild);
           showToast("تم اكتشاف تحديث جديد — جاري التحديث تلقائياً...");
-          window.location.replace(`${baseUrl}?v=${encodeURIComponent(remoteBuild)}&_=${Date.now()}`);
+          const currentHash = window.location.hash || "";
+          window.location.replace(`${baseUrl}?v=${encodeURIComponent(remoteBuild)}&_=${Date.now()}${currentHash}`);
           return;
         }
         if (remoteBuild && remoteBuild !== lastSeen) localStorage.setItem(STORAGE_KEYS.BUILD, remoteBuild);
@@ -823,6 +826,14 @@
     }
 
     function setDiag(msg) { const el = document.getElementById("sync-diag-text"); if (el) el.textContent = msg; }
+
+    function resolveInitialTab() {
+      const hashTab = (window.location.hash || "").replace(/^#/, "").trim();
+      if (VALID_TABS.includes(hashTab)) return hashTab;
+      const savedTab = (sessionStorage.getItem("dinari_active_tab") || "").trim();
+      if (VALID_TABS.includes(savedTab)) return savedTab;
+      return "dashboard";
+    }
 
     function initApp() {
       localStorage.setItem(STORAGE_KEYS.BUILD, APP_BUILD_ID);
@@ -852,6 +863,14 @@
 
       if (window.MaliEngine && typeof window.MaliEngine.ensureAccountsMigrated === "function") window.MaliEngine.ensureAccountsMigrated();
       persistLocal(); updateDeviceAndEmailUI(); renderAll();
+
+      // استعادة التبويب الذي كان فيه المستخدم قبل التحديث
+      switchTab(resolveInitialTab());
+      window.addEventListener("hashchange", () => {
+        const h = (window.location.hash || "").replace(/^#/, "").trim();
+        if (VALID_TABS.includes(h)) switchTab(h);
+      });
+
       checkForNewBuild(false);
       document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForNewBuild(false); });
       window.addEventListener("focus", () => checkForNewBuild(false));
@@ -985,6 +1004,7 @@
     function renderAll() {
       const engine = runMaliValuationEngine(state.transactions);
       lastEngineResult = engine;
+      window.lastEngineResult = engine;
       populateSelectsAndDatalist();
       renderDashboard(engine);
       renderTransactions(engine.enrichedTx);
@@ -1101,11 +1121,12 @@
     function renderAccounts() {}
 
     function switchTab(tab) {
-      ["dashboard", "transactions", "people", "reminders", "subscriptions", "audit", "performance", "accounts", "settings"].forEach(t => {
+      const targetTab = VALID_TABS.includes(tab) ? tab : "dashboard";
+      VALID_TABS.forEach(t => {
         const sec = document.getElementById(`tab-${t}`);
-        if (sec) sec.classList.toggle("hidden", t !== tab);
-        const d = document.getElementById(`desk-nav-${t}`); if (d) d.classList.toggle("nav-active", t === tab);
-        const m = document.getElementById(`mob-nav-${t}`); if (m) m.classList.toggle("mob-nav-active", t === tab);
+        if (sec) sec.classList.toggle("hidden", t !== targetTab);
+        const d = document.getElementById(`desk-nav-${t}`); if (d) d.classList.toggle("nav-active", t === targetTab);
+        const m = document.getElementById(`mob-nav-${t}`); if (m) m.classList.toggle("mob-nav-active", t === targetTab);
       });
       const titles = {
         dashboard: "الرئيسية", transactions: "المعاملات", people: "الأشخاص والديون",
@@ -1113,11 +1134,20 @@
         audit: "الجرد السريع وتسوية الأرصدة", performance: "الأداء والتوفير",
         accounts: "الحسابات والتصنيفات", settings: "الإعدادات والربط السحابي"
       };
-      document.getElementById("page-title").textContent = titles[tab] || "Dinari";
-      if (tab === "subscriptions" && window.MaliUI) window.MaliUI.updateSubscriptionsBadgesAndBanner();
-      if (tab === "audit" && window.MaliUI) window.MaliUI.renderAuditTab();
-      if (tab === "performance" && window.MaliUI && lastEngineResult) window.MaliUI.renderPerformanceTab(lastEngineResult);
-      if (tab === "settings" && window.MaliUI) window.MaliUI.renderCurrenciesManager();
+      document.getElementById("page-title").textContent = titles[targetTab] || "Dinari";
+
+      try {
+        sessionStorage.setItem("dinari_active_tab", targetTab);
+        if (window.location.hash !== "#" + targetTab) {
+          history.replaceState(null, "", "#" + targetTab);
+        }
+      } catch (e) {}
+
+      if (targetTab === "subscriptions" && window.MaliUI) window.MaliUI.updateSubscriptionsBadgesAndBanner();
+      if (targetTab === "audit" && window.MaliUI) window.MaliUI.renderAuditTab();
+      if (targetTab === "performance" && window.MaliUI && lastEngineResult) window.MaliUI.renderPerformanceTab(lastEngineResult);
+      if (targetTab === "settings" && window.MaliUI) window.MaliUI.renderCurrenciesManager();
+      if (targetTab === "people" && window.renderPeople && lastEngineResult) window.renderPeople(lastEngineResult.peopleMap);
       if (window.lucide) lucide.createIcons();
     }
 

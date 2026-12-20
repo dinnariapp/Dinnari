@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#4f46e5" />
+  <title>Dinari — نظام إدارة المال والمخزون والديون الذكي</title>
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="fonts.css" />
+  <link rel="stylesheet" href="tailwind.css" />
+  <style>
+    body { font-family: 'Cairo', Tahoma, Arial, sans-serif; background-color: #f8fafc; color: #0f172a; margin: 0; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Top Navigation -->
+  <header class="bg-white/90 backdrop-blur border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <img src="icons/icon-192.png" alt="Dinari" class="w-10 h-10 rounded-xl shadow-sm border border-slate-200" />
+        <div>
+          <div class="text-lg font-extrabold text-slate-900 leading-tight">Dinari</div>
+          <div class="text-[11px] text-slate-500">إدارة المال، التجارة، الديون، والاشتراكات</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="privacy.html" class="px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 rounded-xl transition">سياسة الخصوصية</a>
+        <a href="index.html" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold rounded-xl shadow-sm transition">الدخول إلى التطبيق ←</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <main class="flex-1">
+    <section class="bg-gradient-to-b from-indigo-50/80 to-slate-50 border-b border-slate-200">
+      <div class="max-w-5xl mx-auto px-4 sm:px-6 py-14 sm:py-20 text-center space-y-6">
+        <span class="inline-block px-3.5 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-extrabold">تطبيق ويب وهاتف (PWA) يعمل بدون إنترنت + مزامنة Google Drive</span>
+        <h1 class="text-3xl sm:text-5xl font-black text-slate-900 leading-snug">
+          تحكّم الكامل في أموالك، تجارتك، وديونك — <span class="text-indigo-600">بدقة محاسبية وببساطة يومية</span>
+        </h1>
+        <p class="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto leading-relaxed">
+          تطبيق <strong>Dinari</strong> يجمع لك السيولة النقدية بمختلف العملات (DA، EUR، USD، USDT)، تقييم البضاعة والمخزون وفق السحب من الأقدم والتسديد بأثر رجعي، متابعة الديون مع تذكير تلقائي بالواتساب والبريد، والجرد السريع — مع حفظ بياناتك في حسابك الشخصي على Google Drive.
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <a href="index.html" class="px-7 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-2xl shadow-lg shadow-indigo-200 text-sm sm:text-base transition">
+            🚀 الدخول إلى التطبيق الآن
+          </a>
+          <a href="privacy.html" class="px-6 py-3.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 font-bold rounded-2xl text-sm transition">
+            الاطلاع على سياسة الخصوصية
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Key Features Grid -->
+    <section class="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-8">
+      <div class="text-center space-y-2">
+        <h2 class="text-2xl font-black text-slate-900">لماذا يعتمد التجار والأفراد على Dinari؟</h2>
+        <p class="text-xs sm:text-sm text-slate-500">مصمم خصيصاً ليعالج مشاكل المحافظ متعددة العملات، الديون المؤجلة، ومراقبة التوفير الشهري.</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-2">
+          <div class="text-2xl">💱</div>
+          <h3 class="font-extrabold text-slate-900">تقييم دقيق لتكلفة البضاعة والعملات</h3>
+          <p class="text-xs text-slate-600 leading-relaxed">فصل تام بين السيولة النقدية وحسابات التجارة والمخزون، مع حساب فروق الصرف وفصل الرسوم وإعادة التقييم تلقائياً عند سداد الديون.</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-2">
+          <div class="text-2xl">🤝</div>
+          <h3 class="font-extrabold text-slate-900">فصل الديون والتذكير عبر واتساب والبريد</h3>
+          <p class="text-xs text-slate-600 leading-relaxed">تبويب مخصص يفصل «ديون لنا» عن «ديون علينا» مع إرسال كشف حساب جاهز عبر واتساب وتذكيرات دورية تلقائية عبر البريد الإلكتروني.</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-2">
+          <div class="text-2xl">📋</div>
+          <h3 class="font-extrabold text-slate-900">الجرد السريع وتسوية الأرصدة</h3>
+          <p class="text-xs text-slate-600 leading-relaxed">أدخل رصيدك الفعلي الموجود في يدك الآن، ليحسب التطبيق الفرق ويسجّله بنقرة واحدة أو يوزعه على بنود (نقل، أكل، مشتريات).</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-2">
+          <div class="text-2xl">📅</div>
+          <h3 class="font-extrabold text-slate-900">الاشتراكات والراتب الدوري الذكي</h3>
+          <p class="text-xs text-slate-600 leading-relaxed">إدارة مرنة للفواتير والاشتراكات والرواتب الدورية سواء بالتنبيه اليدوي عند الموعد أو بقيود مجدولة لا تؤثر على السيولة قبل التأكيد الفعلي.</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-2">
+          <div class="text-2xl">📊</div>
+          <h3 class="font-extrabold text-slate-900">صفحة الأداء والتوفير</h3>
+          <p class="text-xs text-slate-600 leading-relaxed">مؤشرات بصرية لنسبة الادخار الشهري، ترتيب أكبر بنود الصرف، تنبيه تلقائي عند تجاوز متوسط المصاريف، ونمو السيولة عبر الأشهر.</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-2">
+          <div class="text-2xl">☁️</div>
+          <h3 class="font-extrabold text-slate-900">خصوصية كاملة في Google Drive الخاص بك</h3>
+          <p class="text-xs text-slate-600 leading-relaxed">لا توجد خوادم وسيطة؛ تُحفظ بياناتك في ملف Google Sheets داخل حسابك الشخصي على Google Drive وتعمل كذلك محلياً بدون إنترنت.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 py-6 px-4 text-center text-xs text-slate-500 space-y-2">
+    <div>© 2026 Dinari — تطبيق إدارة المال والمخزون الذكي</div>
+    <div class="flex items-center justify-center gap-4">
+      <a href="index.html" class="text-indigo-700 font-bold hover:underline">الدخول للتطبيق</a>
+      <span>•</span>
+      <a href="privacy.html" class="text-slate-700 font-bold hover:underline">سياسة الخصوصية (Privacy Policy)</a>
+      <span>•</span>
+      <a href="https://t.me/fmsDZ" target="_blank" rel="noopener" class="text-slate-700 font-bold hover:underline">تواصل معنا</a>
+    </div>
+  </footer>
+
+</body>
+</html>

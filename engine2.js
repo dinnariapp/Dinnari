@@ -1,10 +1,10 @@
 /* ============================================================================
  * Dinari — المحرك المحاسبي والمخزني الشامل (engine2.js)
  * - يحافظ على قواعد المحرك التاريخي converter (Lots / FIFO / Debt / DAG / Fee)
- * - إصلاح حاسم لمشكلة الرصيد السالب (-10 EUR) وظهور (+0.00 EUR) عند تسوية الديون
- * - عزل ACCRUAL (مصروف مجدول) و ACCRUAL_INCOME (دخل منتظر) عن السيولة والمؤشرات المؤكدة
+ * - إصلاح الرصيد السالب (-10 EUR) وظهور (+0.00 EUR) عند تسوية الديون
+ * - عزل ACCRUAL و ACCRUAL_INCOME عن السيولة والمؤشرات المؤكدة
  * - حساب مؤشرات الأداء والتوفير الشهرية، تحليل النفقات، ونمو السيولة عبر الأشهر
- * - أدوات إدارة العملات والعملة الافتراضية + أدوات الجرد السريع وتسوية الفروقات
+ * - إدارة العملات والعملة الافتراضية + الجرد السريع مع مزامنة موحدة لـ Google Sheets
  * ============================================================================ */
 (function (global) {
   "use strict";
@@ -180,8 +180,7 @@
     if (usage.inUse) {
       return { ok: false, error: `لا يمكن حذف ${code} لأنها مستخدمة في: ${usage.reasons.join("، ")}.` };
     }
-    const list = loadCustomCurrencies().filter(c => c !== code);
-    saveCustomCurrencies(list);
+    saveCustomCurrencies(loadCustomCurrencies().filter(c => c !== code));
     if (typeof global.renderAll === "function") global.renderAll();
     return { ok: true, currency: code };
   }
@@ -386,8 +385,7 @@
 
   function buildReconciliationItems(engineResult) {
     const engine = engineResult || runMaliValuationEngine((global.state && global.state.transactions) || []);
-    const items = [];
-    const seen = new Set();
+    const items = [], seen = new Set();
 
     getAccountsList().forEach(a => {
       if (!a || !a.Name) return;
@@ -410,19 +408,28 @@
     return items;
   }
 
+  function buildSheetPayloadData(tx) {
+    return {
+      id: tx.ID, date: tx.Date, type: tx.Type, desc: tx.Desc, person: tx.Person || "",
+      sentAmt: tx.SentAmt, sentCur: tx.SentCur, sentAcc: tx.SentAcc,
+      recAmt: tx.RecAmt, recCur: tx.RecCur, recAcc: tx.RecAcc,
+      fee: tx.Fee || 0, dueDate: tx.DueDate || "", repeatDays: tx.repeatDays || 3
+    };
+  }
+
   function applyReconciliationEntries(entries) {
     if (!global.state || !Array.isArray(global.state.transactions)) return { ok: false, count: 0 };
     const today = todayIso();
     let count = 0;
+    const createdTxs = [];
 
     (entries || []).forEach((item, idx) => {
       const acc = String(item.account || "").trim();
       const cur = String(item.currency || "DA").trim();
-      const diff = Number(item.diff || 0); // actual - book
+      const diff = Number(item.diff || 0);
       if (!acc || Math.abs(diff) <= 0.001) return;
 
       if (diff < 0) {
-        // النقص = مصروف غير مسجل
         const shortage = Math.abs(diff);
         const lines = Array.isArray(item.lines) && item.lines.length > 0
           ? item.lines.filter(l => Number(l.amount) > 0)
@@ -448,11 +455,10 @@
             repeatDays: 3
           };
           global.state.transactions.push(tx);
-          if (typeof global.postToSheet === "function") global.postToSheet({ action: "ADD_TX", id: tx.ID, data: tx });
+          createdTxs.push(tx);
           count++;
         });
       } else {
-        // الزيادة = دخل غير مسجل
         const surplus = round2(diff);
         const lines = Array.isArray(item.lines) && item.lines.length > 0
           ? item.lines.filter(l => Number(l.amount) > 0)
@@ -478,7 +484,7 @@
             repeatDays: 3
           };
           global.state.transactions.push(tx);
-          if (typeof global.postToSheet === "function") global.postToSheet({ action: "ADD_TX", id: tx.ID, data: tx });
+          createdTxs.push(tx);
           count++;
         });
       }
@@ -490,11 +496,16 @@
     if (count > 0) {
       if (typeof global.persistLocal === "function") global.persistLocal();
       if (typeof global.renderAll === "function") global.renderAll();
+      if (typeof global.postToSheet === "function") {
+        createdTxs.forEach(tx => {
+          try { global.postToSheet({ action: "ADD_TX", id: tx.ID, data: buildSheetPayloadData(tx) }); } catch (e) {}
+        });
+      }
     }
-    return { ok: true, count };
+    return { ok: true, count, transactions: createdTxs };
   }
 
-  /* ---- Core converter DAG Engine (Lots / FIFO / Debt / Barter / Fee) ---- */
+  /* ---- Core converter DAG Engine ---- */
   function normalizeText(val) { return val ? String(val).trim().replace(/\s+/g, " ") : ""; }
   function makeCompositeKey(item, unit) { return normalizeText(item) + "___" + normalizeText(unit); }
 
@@ -630,12 +641,10 @@
     const isInCommodity = inQty > 0 && inItem !== "" && !isInDA;
     const isOutCommodity = outQty > 0 && outItem !== "" && !isOutDA;
 
-    // دخل بعملة أجنبية (مثل راتب أو عوائد دورية): ليس ديناً غير مسدد
     if (meta && meta.isIncome && isInCommodity && (!isOutDA || outQty === 0) && !isOutCommodity) {
       const lot = createLot(ctx, rowNum, dateVal, inItem, inUnit, inQty, { ...meta, isDeficit: false });
       const manualDA = Number(meta.manualCostDA || 0);
-      lot.valuationStatus = "COMPLETED";
-      lot.debtStatus = "NOT_DEBT";
+      lot.valuationStatus = "COMPLETED"; lot.debtStatus = "NOT_DEBT";
       lot.totalCostDA = manualDA > 0 ? manualDA : 0;
       lot.unitCostDA = inQty > 0 ? lot.totalCostDA / inQty : 0;
       pushInventory(ctx, lot);
@@ -1047,26 +1056,18 @@
         const isExcessSettle = status === "تسوية دين + شراء نقدي للفائض" || status === "تسوية دين بسلعة + رصيد فائض";
 
         if (isPureSettle || isExcessSettle) {
-          // القاعدة الدقيقة: يُضاف RecAmt إلى RecAcc في التسوية طالما لم يُضف إليه سابقاً (مثل تغطية العجز السالب -10 EUR)
           let addToRec = isExcessSettle ? excessQty : 0;
           const recNorm = normalizeText(t.RecAcc), recCurNorm = normalizeText(t.RecCur);
 
           settledSlices.forEach(sl => {
             const sameTarget = normalizeText(sl.item) === recNorm && normalizeText(sl.unit) === recCurNorm;
             if (sl.isDeficit) {
-              if (sameTarget) {
-                addToRec += sl.qty;
-              } else {
-                addBal(sl.item, sl.unit, sl.qty);
-                logAccTx(sl.item, sl.unit, sl.qty, t, "تغطية عجز وسداد دين", cost);
-              }
+              if (sameTarget) addToRec += sl.qty;
+              else { addBal(sl.item, sl.unit, sl.qty); logAccTx(sl.item, sl.unit, sl.qty, t, "تغطية عجز وسداد دين", cost); }
             } else {
               const curRecBal = balances[t.RecAcc.trim() + "|" + t.RecCur.trim()] || 0;
-              if (!sameTarget) {
-                if (rCat !== "payable" || curRecBal < -0.0001) addToRec += sl.qty;
-              } else if (curRecBal < -0.0001) {
-                addToRec += Math.min(sl.qty, Math.abs(curRecBal));
-              }
+              if (!sameTarget) { if (rCat !== "payable" || curRecBal < -0.0001) addToRec += sl.qty; }
+              else if (curRecBal < -0.0001) addToRec += Math.min(sl.qty, Math.abs(curRecBal));
             }
           });
 
@@ -1074,7 +1075,6 @@
             addBal(t.RecAcc, t.RecCur, addToRec);
             logAccTx(t.RecAcc, t.RecCur, round2(addToRec), t, rCat === "payable" ? "سداد التزام علينا" : "وارد وتغطية عجز", cost);
           } else {
-            // الكمية أُضيفت مسبقاً عند الاستلام بالآجل -> نسجل تحديث التكلفة فقط بدون +0.00
             logAccTx(t.RecAcc, t.RecCur, null, t, "سداد دين سابق وتحديث التكلفة", cost);
           }
         } else {
@@ -1099,7 +1099,6 @@
         if (expDA > 0) recordMonthlyExpense(t.Date, t.RecAcc || "مصاريف", t.Desc || t.RecAcc, expDA, true);
       }
 
-      // الدخل المؤكد (مع استثناء الأرصدة الافتتاحية من معدل الادخار الشهري)
       const isOpeningEntry = t.Desc.includes("رصيد افتتاحي");
       if ((t.Type === "دخل" || sCat === "income") && !isOpeningEntry) {
         const incDA = t.RecCur === "DA" && t.RecAmt > 0 ? t.RecAmt : (cost > 0 ? cost : (impliedRateByCur[t.RecCur] ? t.RecAmt * impliedRateByCur[t.RecCur] : 0));
@@ -1115,12 +1114,8 @@
         const diff = round2(t.RecAmt - K);
         fxGainDA = diff; totalFxGainDA += diff;
         const mk = ensurePerfMonth(t.Date);
-        if (sCat === "trade") {
-          tradeProfitDA = diff; totalTradeProfitDA += diff;
-          monthlyPerfMap[mk].tradeProfitDA += diff;
-        } else {
-          monthlyPerfMap[mk].fxGainDA += diff;
-        }
+        if (sCat === "trade") { tradeProfitDA = diff; totalTradeProfitDA += diff; monthlyPerfMap[mk].tradeProfitDA += diff; }
+        else monthlyPerfMap[mk].fxGainDA += diff;
       }
 
       snapshotMonthLiquidity(t.Date);
@@ -1185,7 +1180,6 @@
         costDA: e.costDA, feeCostDA: e.feeCostDA, fxGainDA: e.fxGainDA
       }));
 
-    // بناء تقرير الأداء والتوفير الشهري
     const curMonth = new Date().toISOString().slice(0, 7);
     const curMonthObj = monthlyExpenseMap[curMonth] || { confirmedDA: 0, unconfirmedAccrualDA: 0, byAccount: {} };
     const curPerf = monthlyPerfMap[curMonth] || { month: curMonth, incomeDA: 0, expensesDA: 0, tradeProfitDA: 0, fxGainDA: 0, items: {} };
@@ -1193,34 +1187,13 @@
     const prevAvgExpenseDA = priorMonths.length > 0 ? round2(priorMonths.reduce((s, m) => s + m.expensesDA, 0) / priorMonths.length) : 0;
     const isOverspending = prevAvgExpenseDA > 0 && curPerf.expensesDA > prevAvgExpenseDA;
     const overspendPct = prevAvgExpenseDA > 0 ? round2(((curPerf.expensesDA - prevAvgExpenseDA) / prevAvgExpenseDA) * 100) : 0;
-
-    const topExpenses = Object.entries(curPerf.items)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 8)
-      .map(([label, amountDA]) => ({
-        label,
-        amountDA: round2(amountDA),
-        sharePct: curPerf.expensesDA > 0 ? round2((amountDA / curPerf.expensesDA) * 100) : 0
-      }));
-
+    const topExpenses = Object.entries(curPerf.items).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([label, amountDA]) => ({ label, amountDA: round2(amountDA), sharePct: curPerf.expensesDA > 0 ? round2((amountDA / curPerf.expensesDA) * 100) : 0 }));
     const savingsDA = round2(curPerf.incomeDA - curPerf.expensesDA);
     const savingsRatePct = curPerf.incomeDA > 0 ? round2((savingsDA / curPerf.incomeDA) * 100) : (curPerf.expensesDA > 0 ? -100 : 0);
-
-    const monthlySeries = Object.keys(monthlyPerfMap)
-      .filter(k => k !== "غير مؤرخ")
-      .sort()
-      .map(k => {
-        const m = monthlyPerfMap[k];
-        return {
-          month: k,
-          incomeDA: round2(m.incomeDA),
-          expensesDA: round2(m.expensesDA),
-          savingsDA: round2(m.incomeDA - m.expensesDA),
-          tradeProfitDA: round2(m.tradeProfitDA),
-          fxGainDA: round2(m.fxGainDA),
-          liquidDA: liquidityTimeline[k] ? liquidityTimeline[k].liquidDA : 0
-        };
-      });
+    const monthlySeries = Object.keys(monthlyPerfMap).filter(k => k !== "غير مؤرخ").sort().map(k => {
+      const m = monthlyPerfMap[k];
+      return { month: k, incomeDA: round2(m.incomeDA), expensesDA: round2(m.expensesDA), savingsDA: round2(m.incomeDA - m.expensesDA), tradeProfitDA: round2(m.tradeProfitDA), fxGainDA: round2(m.fxGainDA), liquidDA: liquidityTimeline[k] ? liquidityTimeline[k].liquidDA : 0 };
+    });
 
     global.__dinariCtx = ctx;
 
@@ -1235,18 +1208,7 @@
       totalUnconfirmedIncomeAccrualsDA: round2(totalUnconfirmedIncomeAccrualsDA),
       unconfirmedAccrualsByCur, unconfirmedIncomeAccrualsByCur,
       monthlyExpenses: { currentMonthKey: curMonth, currentConfirmedDA: round2(curMonthObj.confirmedDA), currentAccruedUnconfirmedDA: round2(curMonthObj.unconfirmedAccrualDA), byMonth: monthlyExpenseMap },
-      performanceReport: {
-        currentMonthKey: curMonth,
-        currentIncomeDA: round2(curPerf.incomeDA),
-        currentExpenseDA: round2(curPerf.expensesDA),
-        currentSavingsDA: savingsDA,
-        currentSavingsRatePct: savingsRatePct,
-        previousMonthsAvgExpenseDA: prevAvgExpenseDA,
-        isOverspending,
-        overspendPct,
-        topExpenses,
-        monthlySeries
-      },
+      performanceReport: { currentMonthKey: curMonth, currentIncomeDA: round2(curPerf.incomeDA), currentExpenseDA: round2(curPerf.expensesDA), currentSavingsDA: savingsDA, currentSavingsRatePct: savingsRatePct, previousMonthsAvgExpenseDA: prevAvgExpenseDA, isOverspending, overspendPct, topExpenses, monthlySeries },
       categoryTotals,
       debtSummary: { receivables: receivablesList, payables: payablesList, totalReceivableByCur: categoryTotals.receivable, totalPayableByCur: categoryTotals.payable },
       enrichedTx
