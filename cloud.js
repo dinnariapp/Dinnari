@@ -166,7 +166,8 @@
       <div class="text-xs"><b>الحساب:</b> <span dir="ltr">${on ? (localStorage.getItem(K.EMAIL) || "") : "غير مربوط"}</span></div>
       <div class="flex gap-2"><button id="cloud-btn" class="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl">${on ? "مزامنة الآن" : "ربط حسابي في Google"}</button>
       ${on ? '<button id="cloud-off" class="px-4 py-2 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl">فصل</button>' : ""}</div>
-      <div id="cloud-status" class="text-[11px] text-slate-500"></div>${installBlock()}`;
+       <div id="cloud-status" class="text-[11px] text-slate-500"></div>
+  <div class="text-[11px] text-slate-400 pt-1">بالربط أو الاستخدام، فإنك توافق على <a href="privacy.html" target="_blank" class="text-indigo-600 underline font-bold">سياسة الخصوصية</a> و<a href="terms.html" target="_blank" class="text-indigo-600 underline font-bold">شروط الاستخدام</a>.</div>${installBlock()}`;
     if ($("install-btn")) $("install-btn").onclick = async () => { installEv.prompt(); await installEv.userChoice; installEv = null; renderCard(); };
     $("cloud-btn").onclick = on ? () => window.syncFromSheet(true) : connect;
     if ($("cloud-off")) $("cloud-off").onclick = disconnect;
@@ -183,7 +184,15 @@
       <p class="text-sm text-slate-600">${localStorage.getItem(K.MSG) || "هذا الجهاز بانتظار التفعيل. أرسل المعرّف التالي إلى البائع على تيليغرام ثم اضغط «تحقق»."}</p>
       <div dir="ltr" class="font-mono font-bold bg-white border rounded-xl p-3 select-all">${state.deviceId}</div>
       <a href="${CFG.CONTACT}" class="block text-indigo-700 font-bold text-sm">مراسلة البائع على تيليغرام</a>
-      <button id="gate-btn" class="px-6 py-2 bg-indigo-600 text-white font-bold rounded-xl text-sm">تحقق</button></div>`;
+  <button id="gate-btn" class="px-6 py-2 bg-indigo-600 text-white font-bold rounded-xl text-sm">تحقق</button>
+  <div class="pt-3 text-xs text-slate-400 flex items-center justify-center gap-3">
+    <a href="home.html" target="_blank" class="underline hover:text-indigo-600">حول التطبيق</a>
+    <span>•</span>
+    <a href="privacy.html" target="_blank" class="underline hover:text-indigo-600">سياسة الخصوصية</a>
+    <span>•</span>
+    <a href="terms.html" target="_blank" class="underline hover:text-indigo-600">شروط الاستخدام</a>
+  </div></div>`;
+
     $("gate-btn").onclick = recheck;
   }
   async function recheck() {
