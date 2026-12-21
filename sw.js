@@ -1,4 +1,4 @@
-const CACHE = "dinari-shell-v21";
+const CACHE = "dinari-shell-v22";
 const SHELL = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const SHELL = [
   "./privacy.html",
   "./terms.html",
   "./tailwind.css",
+  "./tailwind.css?v=22",
   "./fonts.css",
   "./lucide.min.js",
   "./engine2.js",
