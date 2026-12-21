@@ -15,6 +15,9 @@
     *, *::before, *::after { box-sizing: border-box; }
     body { font-family: 'Cairo', Tahoma, Arial, sans-serif; background-color: #f8fafc; color: #0f172a; margin: 0; }
     .hidden { display: none !important; }
+    @media (min-width:640px){ .hidden.sm\:inline { display:inline !important; } }
+    @media (min-width:768px){ .hidden.md\:block { display:block !important; } }
+    @media (min-width:1024px){ .hidden.lg\:flex { display:flex !important; } }
     .tabular-nums { font-variant-numeric: tabular-nums; }
     .nav-active { background-color: #eef2ff; color: #4f46e5; font-weight: 800; }
     .mob-nav-active { color: #4f46e5; }
