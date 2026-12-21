@@ -396,7 +396,7 @@
       if (host) host.prepend(c);
       ["license-webapp-input", "webapp-url-input", "user-license-email"].forEach(i => {
         const el = $(i);
-        if (el && el.parentElement) el.parentElement.classList.add("hidden");
+        if (el && el.parentElement) (i === "webapp-url-input" ? el.parentElement.parentElement : el.parentElement).classList.add("hidden");
       });
     }
     const on = localStorage.getItem(K.ON) === "1";

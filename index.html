@@ -486,14 +486,12 @@
       </section>
 
       <!-- TAB 9: SETTINGS, CURRENCIES & CLOUD -->
-      </section>
+      
        <section id="tab-settings" class="hidden fade-in space-y-6">
         <div id="settings-install-card" class="bg-gradient-to-l from-indigo-50 to-white rounded-2xl p-5 border border-indigo-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 
           <div><h3 class="text-base font-extrabold text-indigo-950">📲 تثبيت التطبيق على الهاتف</h3><p id="settings-install-desc" class="text-xs text-slate-600">ثبّت التطبيق على الشاشة الرئيسية ليعمل بسرعة وبدون إنترنت.</p></div>
           <button id="settings-install-btn" onclick="triggerPwaInstall()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl shadow-sm shrink-0 transition">📲 تثبيت التطبيق على الهاتف</button>
-        </div>
-      <button id="settings-install-btn" onclick="triggerPwaInstall()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl shadow-sm shrink-0 transition">📲 تثبيت التطبيق على الهاتف</button>
         </div>
 
         <!-- إدارة العملات والعملة الافتراضية -->
@@ -507,6 +505,11 @@
               <label class="text-xs font-bold text-slate-700">العملة الافتراضية:</label>
               <select id="default-currency-select" onchange="MaliUI.chooseDefaultCurrency(this.value)" class="px-3 py-1.5 text-xs font-extrabold bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl"></select>
             </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <label class="font-bold text-slate-700" for="cost-currency-select">عملة حساب التكلفة (FIFO):</label>
+            <select id="cost-currency-select" class="px-3 py-1.5 font-bold bg-slate-50 border border-slate-200 rounded-xl"></select>
           </div>
 
           <form onsubmit="MaliUI.addCurrencyFromSettings(event)" class="flex gap-2">
@@ -1446,5 +1449,23 @@
   <script src="cloud.js"></script>
   <script src="ui.js"></script>
   <script src="reminders.js"></script>
+  <script>
+  (function () {
+    var sel = document.getElementById("cost-currency-select");
+    function fill() {
+      var saved = localStorage.getItem("mali_cost_currency") || "";
+      var codes = Array.from(document.getElementById("default-currency-select").options).map(function (o) { return o.value; }).filter(Boolean);
+      if (saved && codes.indexOf(saved) < 0) codes.push(saved);
+      sel.replaceChildren(new Option("تتبع العملة الافتراضية", ""), ...codes.map(function (c) { return new Option(c, c); }));
+      sel.value = saved;
+    }
+    sel.addEventListener("focus", fill);
+    sel.addEventListener("change", function () {
+      localStorage.setItem("mali_cost_currency", sel.value);
+      location.reload();
+    });
+    window.addEventListener("load", fill);
+  })();
+  </script>
 </body>
 </html>

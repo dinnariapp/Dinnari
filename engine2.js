@@ -48,7 +48,7 @@
       badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
       summary: "السلع أو العملات المشتراة خصيصاً للتجارة وإعادة البيع.",
       impact: "تُحسب بالتكلفة التاريخية المتبقية (FIFO) وتُظهر تكلفة المخزون وأرباح البيع الصافية.",
-      examples: "المنتجات / التجارة، مخزون المحل، طلبات AliExpress، رصيد تجارة USDT."
+      examples: "المنتجات / التجارة، مخزون المحل، طلبات AliExpress، رصيد تجارة EUR."
     },
     {
       id: "receivable",
@@ -117,6 +117,11 @@
     return new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10) + days)).toISOString().slice(0, 10);
   }
 
+  // عملة التكلفة: تتبع الافتراضية ما لم يفصلها المستخدم
+  function costCur() {
+    return localStorage.getItem("mali_cost_currency") || getDefaultCurrency();
+  }
+
   function getDefaultCurrency() {
     return String(localStorage.getItem(DEFAULT_CUR_KEY) || "").trim().toUpperCase() || "DA";
   }
@@ -152,7 +157,7 @@
     const deleted = new Set(loadDeletedCurrencies());
     const defCur = getDefaultCurrency();
     const base = new Set(["DA"]);
-    ["USDT", "EUR", "USD"].forEach(c => { if (!deleted.has(c)) base.add(c); });
+    ["EUR", "USD"].forEach(c => { if (!deleted.has(c)) base.add(c); });
     loadCustomCurrencies().forEach(c => { if (!deleted.has(c)) base.add(c); });
     base.add(defCur);
 
@@ -654,7 +659,7 @@
   }
 
   function processSingleRow(ctx, rowNum, rowIdx, dateVal, descVal, outQty, outUnit, outItem, inQty, inUnit, inItem, feeQty, meta) {
-    const isOutDA = outUnit.toUpperCase() === "DA", isInDA = inUnit.toUpperCase() === "DA";
+    const isOutDA = outUnit.toUpperCase() === costCur(), isInDA = inUnit.toUpperCase() === costCur();
     ctx.rowFeeMeta[rowIdx] = { outQty, feeQty };
     ctx.rowSettledSlices[rowIdx] = [];
 
@@ -907,7 +912,7 @@
     if (/دخل مكتمل/.test(st)) return { valuationStatus: "VALUED", valuationLabel: "دخل مؤكد", costSourceLabel: "إيراد أو راتب بعملة أجنبية" };
     if (/خروج بضاعة/.test(st)) return { valuationStatus: "VALUED", valuationLabel: "سحب من الأقدم", costSourceLabel: isTradeAcc ? "خروج بضاعة بالتكلفة الأقدم" : "خروج عملة بالتكلفة الأقدم" };
     if (/تحويل مالي/.test(st)) return { valuationStatus: "FINANCIAL_TRANSFER", valuationLabel: "مكتمل", costSourceLabel: "حركة مباشرة بالدينار" };
-    return { valuationStatus: "VALUED", valuationLabel: "مكتمل", costSourceLabel: tx.RecCur === "DA" ? "قيمة مباشرة بالدينار" : "تقييم محسوب" };
+    return { valuationStatus: "VALUED", valuationLabel: "مكتمل", costSourceLabel: tx.RecCur === costCur() ? "قيمة مباشرة بالدينار" : "تقييم محسوب" };
   }
 
   function runMaliValuationEngine(transactions) {
@@ -947,8 +952,8 @@
     const impliedRateByCur = { EUR: null, USD: null };
     normalized.forEach(t => {
       if ((t.origin === "ACCRUAL" || t.origin === "ACCRUAL_INCOME") && !t.accrualConfirmed) return;
-      if (t.SentCur === "DA" && t.SentAmt > 0 && t.RecAmt > 0 && t.RecCur !== "DA") impliedRateByCur[t.RecCur] = t.SentAmt / t.RecAmt;
-      else if (t.RecCur === "DA" && t.RecAmt > 0 && t.SentAmt > 0 && t.SentCur !== "DA") impliedRateByCur[t.SentCur] = t.RecAmt / t.SentAmt;
+      if (t.SentCur === costCur() && t.SentAmt > 0 && t.RecAmt > 0 && t.RecCur !== costCur()) impliedRateByCur[t.RecCur] = t.SentAmt / t.RecAmt;
+      else if (t.RecCur === costCur() && t.RecAmt > 0 && t.SentAmt > 0 && t.SentCur !== costCur()) impliedRateByCur[t.SentCur] = t.RecAmt / t.SentAmt;
     });
 
     const activeRows = [], activeNormIndices = [], rowMetas = [];
@@ -956,7 +961,7 @@
       if ((t.origin === "ACCRUAL" || t.origin === "ACCRUAL_INCOME") && !t.accrualConfirmed) return;
       const sCat = getAccountCategory(t.SentAcc), rCat = getAccountCategory(t.RecAcc);
       let inQty = t.RecAmt;
-      if (rCat === "expense" && t.SentAmt > 0 && t.SentCur !== "DA" && t.SentAcc) inQty = 0;
+      if (rCat === "expense" && t.SentAmt > 0 && t.SentCur !== costCur() && t.SentAcc) inQty = 0;
       activeRows.push([t.Date || "", t.Desc || "", t.SentAmt, t.SentCur, t.SentAcc, inQty, t.RecCur, t.RecAcc, t.Fee]);
       activeNormIndices.push(normIdx);
       rowMetas.push({
@@ -1026,7 +1031,7 @@
         const [acc, cur] = k.split("|");
         if (getAccountCategory(acc) === "liquid") {
           byCur[cur] = (byCur[cur] || 0) + balances[k];
-          if (cur === "DA") liquidDA += balances[k];
+          if (cur === costCur()) liquidDA += balances[k];
           else if (impliedRateByCur[cur]) liquidDA += balances[k] * impliedRateByCur[cur];
         }
       });
@@ -1036,7 +1041,7 @@
     const enrichedTx = normalized.map((t, normIdx) => {
       if (t.origin === "ACCRUAL" && !t.accrualConfirmed) {
         const expCur = t.RecCur || t.SentCur || "DA", expAmt = t.RecAmt || t.SentAmt || 0;
-        const estDA = expCur === "DA" ? expAmt : (t.ManualCostDA > 0 ? t.ManualCostDA : expAmt * (impliedRateByCur[expCur] || 0));
+        const estDA = expCur === costCur() ? expAmt : (t.ManualCostDA > 0 ? t.ManualCostDA : expAmt * (impliedRateByCur[expCur] || 0));
         unconfirmedAccrualsByCur[expCur] = (unconfirmedAccrualsByCur[expCur] || 0) + expAmt;
         recordMonthlyExpense(t.Date, t.RecAcc || "اشتراكات مستحقة", t.Desc, estDA, false);
         return { ...t, costDA: round2(estDA), feeCostDA: 0, fxGainDA: null, tradeProfitDA: null, pendingReval: false, valStatus: "التزام مجدول بانتظار الدفع", valuationStatus: "ACCRUAL_UNCONFIRMED", valuationLabel: "التزام مجدول بانتظار الدفع", costSourceLabel: "لا يُخصم من السيولة حتى تؤكد الدفع الفعلي" };
@@ -1044,7 +1049,7 @@
 
       if (t.origin === "ACCRUAL_INCOME" && !t.accrualConfirmed) {
         const incCur = t.RecCur || t.SentCur || "DA", incAmt = t.RecAmt || t.SentAmt || 0;
-        const estDA = incCur === "DA" ? incAmt : (t.ManualCostDA > 0 ? t.ManualCostDA : incAmt * (impliedRateByCur[incCur] || 0));
+        const estDA = incCur === costCur() ? incAmt : (t.ManualCostDA > 0 ? t.ManualCostDA : incAmt * (impliedRateByCur[incCur] || 0));
         unconfirmedIncomeAccrualsByCur[incCur] = (unconfirmedIncomeAccrualsByCur[incCur] || 0) + incAmt;
         totalUnconfirmedIncomeAccrualsDA += estDA;
         return { ...t, costDA: round2(estDA), feeCostDA: 0, fxGainDA: null, tradeProfitDA: null, pendingReval: false, valStatus: "دخل منتظر بانتظار الاستلام", valuationStatus: "ACCRUAL_INCOME_UNCONFIRMED", valuationLabel: "دخل منتظر (بانتظار الاستلام)", costSourceLabel: "لا يُضاف إلى السيولة حتى تؤكد الاستلام الفعلي" };
@@ -1130,9 +1135,9 @@
             const isRepay = (t.SentAmt > 0 && Boolean(t.SentAcc) && sCat !== "payable") || t.Type === "تسوية";
             if (isRepay) { if (t.RecAcc.includes("أمان") || t.RecAcc.includes("امان")) pRec.trust -= t.RecAmt; else pRec.borrowed -= t.RecAmt; }
             else { if (t.RecAcc.includes("أمان") || t.RecAcc.includes("امان")) pRec.trust += t.RecAmt; else pRec.borrowed -= t.RecAmt; }
-          } else if (t.Type === "اقتراض" && sCat !== "payable" && t.RecCur === "DA") {
+          } else if (t.Type === "اقتراض" && sCat !== "payable" && t.RecCur === costCur()) {
             pRec.borrowed += t.RecAmt;
-          } else if (t.Type === "أمانة" && sCat !== "payable" && t.RecCur === "DA") {
+          } else if (t.Type === "أمانة" && sCat !== "payable" && t.RecCur === costCur()) {
             pRec.trust += t.RecAmt;
           }
         }
@@ -1140,13 +1145,13 @@
 
       if (feeCost > 0) { totalFeesDA += feeCost; recordMonthlyExpense(t.Date, "رسوم تحويل ومقايضة", "رسوم تحويل ومقايضة", feeCost, true); }
       if (rCat === "expense" || (t.Type === "مصروف" && rCat !== "payable")) {
-        const expDA = t.RecCur === "DA" && t.RecAmt > 0 ? t.RecAmt : (t.SentCur === "DA" && t.SentAmt > 0 ? t.SentAmt : (K || cost || 0));
+        const expDA = t.RecCur === costCur() && t.RecAmt > 0 ? t.RecAmt : (t.SentCur === costCur() && t.SentAmt > 0 ? t.SentAmt : (K || cost || 0));
         if (expDA > 0) recordMonthlyExpense(t.Date, t.RecAcc || "مصاريف", t.Desc || t.RecAcc, expDA, true);
       }
 
       const isOpeningEntry = t.Desc.includes("رصيد افتتاحي");
       if ((t.Type === "دخل" || sCat === "income") && !isOpeningEntry) {
-        const incDA = t.RecCur === "DA" && t.RecAmt > 0 ? t.RecAmt : (cost > 0 ? cost : (impliedRateByCur[t.RecCur] ? t.RecAmt * impliedRateByCur[t.RecCur] : 0));
+        const incDA = t.RecCur === costCur() && t.RecAmt > 0 ? t.RecAmt : (cost > 0 ? cost : (impliedRateByCur[t.RecCur] ? t.RecAmt * impliedRateByCur[t.RecCur] : 0));
         if (incDA > 0) {
           const mk = ensurePerfMonth(t.Date);
           monthlyPerfMap[mk].incomeDA += incDA;
@@ -1155,7 +1160,7 @@
       }
 
       let fxGainDA = null, tradeProfitDA = null;
-      if (!pending && /خروج بضاعة/.test(status) && t.RecCur === "DA" && t.SentCur !== "DA" && K !== null && t.RecAmt > 0) {
+      if (!pending && /خروج بضاعة/.test(status) && t.RecCur === costCur() && t.SentCur !== costCur() && K !== null && t.RecAmt > 0) {
         const diff = round2(t.RecAmt - K);
         fxGainDA = diff; totalFxGainDA += diff;
         const mk = ensurePerfMonth(t.Date);
@@ -1192,11 +1197,11 @@
     let totalTradeCostDA = 0;
     Object.keys(remainingCostDA).forEach(k => {
       const [accName, unit] = k.split("|");
-      if (getAccountCategory(accName) === "trade" && unit !== "DA") totalTradeCostDA += remainingCostDA[k] || 0;
+      if (getAccountCategory(accName) === "trade" && unit !== costCur()) totalTradeCostDA += remainingCostDA[k] || 0;
     });
     Object.keys(balances).forEach(k => {
       const [accName, cur] = k.split("|");
-      if (getAccountCategory(accName) === "trade" && cur === "DA" && balances[k] > 0) totalTradeCostDA += balances[k];
+      if (getAccountCategory(accName) === "trade" && cur === costCur() && balances[k] > 0) totalTradeCostDA += balances[k];
     });
 
     // قيمة الممتلكات والأصول الثابتة بالدينار (asset)
@@ -1204,7 +1209,7 @@
     Object.keys(balances).forEach(k => {
       const [accName, cur] = k.split("|");
       if (getAccountCategory(accName) === "asset" && balances[k] > 0) {
-        if (cur === "DA") totalAssetValueDA += balances[k];
+        if (cur === costCur()) totalAssetValueDA += balances[k];
         else if (remainingCostDA[k]) totalAssetValueDA += remainingCostDA[k];
         else if (impliedRateByCur[cur]) totalAssetValueDA += balances[k] * impliedRateByCur[cur];
       }
@@ -1240,21 +1245,21 @@
     let totalLiquidDA = 0;
     Object.keys(categoryTotals.liquid).forEach(c => {
       const v = categoryTotals.liquid[c];
-      if (c === "DA") totalLiquidDA += v;
+      if (c === costCur()) totalLiquidDA += v;
       else if (impliedRateByCur[c]) totalLiquidDA += v * impliedRateByCur[c];
     });
 
     let totalRecDA = 0;
     Object.keys(categoryTotals.receivable).forEach(c => {
       const v = categoryTotals.receivable[c];
-      if (c === "DA") totalRecDA += v;
+      if (c === costCur()) totalRecDA += v;
       else if (impliedRateByCur[c]) totalRecDA += v * impliedRateByCur[c];
     });
 
     let totalPayDA = 0;
     Object.keys(categoryTotals.payable).forEach(c => {
       const v = categoryTotals.payable[c];
-      if (c === "DA") totalPayDA += v;
+      if (c === costCur()) totalPayDA += v;
       else if (impliedRateByCur[c]) totalPayDA += v * impliedRateByCur[c];
     });
 

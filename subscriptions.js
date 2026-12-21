@@ -558,6 +558,6 @@
     toggleSubscriptionActive, confirmManualSubscriptionPayment, skipManualCycle,
     postponeManualCycle, confirmAccrualPayment, renameAccountReferences,
     rehydrateAccrualTags, getDueManualAlerts, getUnconfirmedAccrualTransactions,
-    getSummary, renderIntoContainer
+    getSummary, renderIntoContainer, editSubscriptionForm
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -84,7 +84,7 @@
       selectEl.dataset.curHook = "1";
       selectEl.addEventListener("change", () => {
         if (selectEl.value !== "__new") return;
-        const c = (prompt("اكتب رمز العملة الجديدة (مثل USDT أو GBP):") || "").trim().toUpperCase().replace(/\s+/g, "");
+        const c = (prompt("اكتب رمز العملة الجديدة (مثل GBP أو SAR):") || "").trim().toUpperCase().replace(/\s+/g, "");
         if (c && global.MaliEngine) global.MaliEngine.addCustomCurrency(c);
         fillAllCurrencySelects(false);
         if (c) selectEl.value = c;
