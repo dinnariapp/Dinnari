@@ -925,7 +925,7 @@
     const chartHost = $("perf-monthly-chart");
     if (chartHost) {
       const series = (perf.monthlySeries || []).slice(-6);
-      if (series.length === 0) chartHost.innerHTML = '<p class="text-xs text-slate-400 text-center py-8">لا توجد بيانات شهرية كافية بعد.</p>';
+      if (series.length === 0) chartHost.innerHTML = '<p class="col-span-full text-xs text-slate-400 text-center py-8">لا توجد بيانات شهرية كافية بعد.</p>';
       else {
         const maxVal = Math.max(1, ...series.map(m => Math.max(m.incomeDA, m.expensesDA, m.liquidDA)));
         chartHost.innerHTML = series.map(m => `
