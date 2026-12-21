@@ -555,11 +555,6 @@
   global.MaliSubscriptions = {
     CYCLE_LABELS, loadSubscriptions, saveSubscriptions, advanceCycleDate,
     processDueSubscriptions, createSubscription, updateSubscription, deleteSubscription,
-    editSubscriptionForm,
-
-  global.MaliSubscriptions = {
-    CYCLE_LABELS, loadSubscriptions, saveSubscriptions, advanceCycleDate,
-    processDueSubscriptions, createSubscription, updateSubscription, deleteSubscription,
     toggleSubscriptionActive, confirmManualSubscriptionPayment, skipManualCycle,
     postponeManualCycle, confirmAccrualPayment, renameAccountReferences,
     rehydrateAccrualTags, getDueManualAlerts, getUnconfirmedAccrualTransactions,

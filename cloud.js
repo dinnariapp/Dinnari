@@ -371,16 +371,17 @@
     ["dash-referral-host", "settings-referral-host"].forEach(id => {
       const host = $(id);
       if (!host) return;
-      if (!show) {
+        if (!show) {
         host.innerHTML = "";
-        host.classList.add("hidden");
-        host.style.display = "none";
+        host.className = "hidden";
+        host.style.cssText = "display:none !important; margin:0 !important; padding:0 !important;";
       } else {
-        host.classList.remove("hidden");
-        host.style.display = "block";
+        host.className = "";
+        host.style.cssText = "display:block;";
         host.innerHTML = referralBannerHtml();
         bindReferralActions(host);
       }
+
     });
   }
   window.renderReferralBanners = renderReferralBanners;
