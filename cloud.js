@@ -21,7 +21,7 @@
     TOK_EXP: "dinari_tok_exp"
   };
   const TABS = {
-    Transactions: ["ID", "Date", "Type", "Desc", "Person", "SentAmt", "SentCur", "SentAcc", "RecAmt", "RecCur", "RecAcc", "Fee", "CostDA", "FXGainDA", "DueDate"],
+    Transactions: ["ID", "Date", "Type", "Desc", "Person", "SentAmt", "SentCur", "SentAcc", "RecAmt", "RecCur", "RecAcc", "Fee", "CostDA", "FXGainDA", "DueDate", "FeeCur", "FeeAcc", "origin", "accrualConfirmed"],
     Accounts: ["Name", "Category", "DefaultCur"],
     People: ["Name", "Email", "Phone", "Notes"],
     Reminders: ["ID", "Person", "Email", "Amount", "Currency", "Type", "DueDate", "RepeatDays", "Status", "LastSent", "Note"],
@@ -104,7 +104,7 @@
       } catch (e) { id = null; }
     }
     const q = encodeURIComponent(`name='${CFG.SHEET_NAME}' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`);
-    const found = await api(`https://sheets.googleapis.com/v3/files?q=${q}&fields=files(id)`);
+    const found = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&fields=files(id)`);
     if (found.files && found.files.length) {
       id = found.files[0].id;
       await ensureTabsExist(id);
@@ -140,23 +140,37 @@
     }))
   ];
 
-  async function pushAll(sid) {
+  // ختم النسخة: يمنع جهازاً متأخراً أو فارغاً من الكتابة فوق السحابة
+const REV = "dinari_rev";
+const driveFile = sid => `https://www.googleapis.com/drive/v3/files/${sid}?fields=appProperties`;
+const cloudRev = async sid => ((await api(driveFile(sid))).appProperties || {}).rev || "";
+const localHasData = () => Object.keys(TABS).some(n => n !== "Accounts" && listOfTab(n).length);
+
+async function pushAll(sid, force) {
     sid = sid || localStorage.getItem(K.SID);
     if (!sid) return;
     await ensureTabsExist(sid);
-    const names = Object.keys(TABS);
-    await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchClear`, {
+if (!force) {
+const r = await cloudRev(sid);
+if ((r && r !== localStorage.getItem(REV)) || (!localHasData() && await hasData(sid))) throw new Error("CONFLICT");
+}
+const names = Object.keys(TABS);
+await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchClear`, {
       method: "POST", body: JSON.stringify({ ranges: names })
     });
     await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate`, {
       method: "POST",
       body: JSON.stringify({ valueInputOption: "RAW", data: names.map(n => ({ range: n + "!A1", values: rowsOf(n) })) })
     });
-    localStorage.setItem(K.DIRTY, "0");
-  }
+    const rev = String(Date.now()) + Math.random().toString(36).slice(2, 7);
+await api(driveFile(sid), { method: "PATCH", body: JSON.stringify({ appProperties: { rev } }) });
+localStorage.setItem(REV, rev);
+localStorage.setItem(K.DIRTY, "0");
+}
 
-  async function pullAll(sid) {
-    await ensureTabsExist(sid);
+async function pullAll(sid) {
+await ensureTabsExist(sid);
+const pulledRev = await cloudRev(sid);
     const names = Object.keys(TABS);
     const qs = names.map(n => "ranges=" + encodeURIComponent(n)).join("&");
     const d = await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchGet?${qs}&valueRenderOption=UNFORMATTED_VALUE`);
@@ -180,8 +194,9 @@
       }
     });
     if (!state.accounts.length) state.accounts = [...DEFAULT_ACCOUNTS];
-    localStorage.setItem(K.DIRTY, "0");
-    persistLocal();
+    localStorage.setItem(REV, pulledRev);
+localStorage.setItem(K.DIRTY, "0");
+persistLocal();
     renderAll();
   }
 
@@ -200,7 +215,9 @@
     } catch (e) {
       // لا نفتح نافذة منبثقة مزعجة عند فشل التجديد الصامت في الخلفية
       localStorage.setItem(K.DIRTY, "1");
-      setStatus("اضغط «مزامنة الآن» لتجديد الجلسة");
+      const clash = e.message === "CONFLICT";
+setStatus(clash ? "لم يُرفع شيء: السحابة تغيّرت من جهاز آخر. اضغط «مزامنة الآن»" : "اضغط «مزامنة الآن» لتجديد الجلسة");
+if (clash) showToast("لم تتم المزامنة: اضغط «مزامنة الآن»");
     }
     pushing = false;
   }
@@ -226,11 +243,15 @@
   window.syncFromSheet = async function (show = true) {
     if (localStorage.getItem(K.ON) !== "1") return;
     try {
-      await getToken(show); // إذا ضغط المستخدم يدوياً "مزامنة الآن" نسمح بالتجديد إن انتهت الجلسة
+      await getToken(show);
+const firstLink = !localStorage.getItem(K.SID);
       const sid = await ensureSheet();
       const cloudHas = await hasData(sid);
       const localEmpty = !(state.transactions && state.transactions.length > 0);
-      if (cloudHas && localEmpty) {
+      if (cloudHas && !localEmpty && firstLink) {
+if (!show || !confirm(ASK_RESTORE)) { localStorage.removeItem(K.SID); return; }
+await pullAll(sid);
+} else if (cloudHas && localEmpty) {
         await pullAll(sid);
       } else if (localStorage.getItem(K.DIRTY) === "1" || !cloudHas) {
         await pushAll(sid);
@@ -240,7 +261,18 @@
       setStatus("تمت المزامنة ✓");
       if (show) showToast("تمت المزامنة مع حسابك بنجاح");
     } catch (e) {
-      setStatus("اضغط «مزامنة الآن» لإعادة الاتصال بحساب Google");
+if (e.message === "CONFLICT") {
+if (!show) return setStatus("السحابة تغيّرت من جهاز آخر. اضغط «مزامنة الآن»");
+try {
+const sid = localStorage.getItem(K.SID);
+if (confirm("بيانات Google تختلف عن هذا الجهاز.\nموافق: استرداد نسخة Google (تُحذف تعديلات هذا الجهاز غير المرفوعة).\nإلغاء: خيارات أخرى.")) await pullAll(sid);
+else if (localHasData() && confirm("هل تريد استبدال نسخة Google ببيانات هذا الجهاز؟\nإلغاء: عدم تغيير أي شيء.")) await pushAll(sid, true);
+else return setStatus("لم يتغير شيء");
+setStatus("تمت المزامنة ✓");
+} catch (err) { setStatus("لم تكتمل المزامنة: " + err.message); }
+return;
+}
+setStatus("اضغط «مزامنة الآن» لإعادة الاتصال بحساب Google");
     }
   };
   window.resetPaymentLock = function () {};
@@ -248,11 +280,15 @@
   window.updateDeviceAndEmailUI = function () { origUI(); gate(); renderCard(); renderReferralBanners(); };
 
   async function hasData(sid) {
-    const d = await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Transactions!A2:A3`);
-    return !!(d.values && d.values.length);
-  }
+const names = Object.keys(TABS).filter(n => n !== "Accounts");
+const qs = names.map(n => "ranges=" + encodeURIComponent(n + "!A2:C3")).join("&");
+const d = await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchGet?${qs}`);
+return (d.valueRanges || []).some(v => v.values && v.values.length);
+}
 
-  async function connect() {
+const ASK_RESTORE = "وُجدت بيانات محفوظة في حسابك على Google.\nموافق: استردادها (تحل محل بيانات هذا الجهاز).\nإلغاء: عدم تغيير أي شيء.";
+
+async function connect() {
     try {
       if (localStorage.getItem(K.PLAN) !== "CLOUD" && !placeholder(CFG.LICENSE_URL)) {
         const d = await licenseCheck();
@@ -267,14 +303,18 @@
       const d = await licenseCheck();
       if (d.plan !== "CLOUD" && !placeholder(CFG.LICENSE_URL)) return showToast("حسابك غير مفعّل لميزة الربط بعد");
 
-      localStorage.setItem(K.ON, "1");
       localStorage.setItem(K.PLAN, "CLOUD");
+const firstLink = !localStorage.getItem(K.SID);
       const sid = await ensureSheet();
       const cloudHas = await hasData(sid);
       const localEmpty = !(state.transactions && state.transactions.length > 0);
 
       // استيراد البيانات تلقائياً عند الربط من جهاز جديد إذا وُجدت بيانات في السحابة
-      if (cloudHas && (localEmpty || localStorage.getItem(K.DIRTY) !== "1")) {
+      if (cloudHas && !localEmpty && firstLink && !confirm(ASK_RESTORE)) {
+localStorage.removeItem(K.SID);
+return setStatus("لم يتم الربط، ولم تتغير أي بيانات");
+}
+if (cloudHas && (localEmpty || firstLink || localStorage.getItem(K.DIRTY) !== "1")) {
         await pullAll(sid);
         setStatus("تم استيراد بياناتك من Google Drive بنجاح ✓");
         showToast("تم استيراد بياناتك من السحابة بنجاح");
@@ -283,14 +323,19 @@
         setStatus("تم الربط ورفع بياناتك إلى Google Drive ✓");
         showToast("تم الربط والمزامنة بنجاح");
       }
-      persistLocal();
-      updateDeviceAndEmailUI();
-    } catch (e) { setStatus("لم يكتمل الربط: " + e.message); }
+      localStorage.setItem(K.ON, "1");
+persistLocal();
+updateDeviceAndEmailUI();
+    } catch (e) {
+if (e.message === "CONFLICT") { localStorage.setItem(K.ON, "1"); return window.syncFromSheet(true); }
+setStatus("لم يكتمل الربط: " + e.message); }
   }
 
   function disconnect() {
     localStorage.setItem(K.ON, "0");
-    token = null;
+localStorage.removeItem(K.SID);
+localStorage.removeItem(REV);
+token = null;
     tokenExp = 0;
     try { sessionStorage.removeItem(K.TOK); sessionStorage.removeItem(K.TOK_EXP); } catch (e) {}
     renderCard();
