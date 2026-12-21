@@ -1,4 +1,6 @@
-/* Dinari — الربط التلقائي مع حساب Google للمستخدم + تفعيل الجهاز. يعدّل البائع الثوابت التالية فقط */
+/* ============================================================================
+ * Dinari — الربط التلقائي مع حساب Google للمستخدم + تفعيل الجهاز + العرض التسويقي
+ * ============================================================================ */
 (function () {
   const CFG = {
     CLIENT_ID: "104045665192-ljbqjvam4l6td2g7rvkmo05fcfanef6e.apps.googleusercontent.com",
@@ -7,96 +9,208 @@
     SHEET_NAME: "Dinari - بياناتي"
   };
   const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
-  const K = { SID: "dinari_sheet_id", ON: "dinari_cloud_on", EMAIL: "dinari_cloud_email", DIRTY: "dinari_dirty", PLAN: "dinari_plan", LIC: "dinari_lic_ok", MSG: "dinari_lic_msg" };
+  const K = {
+    SID: "dinari_sheet_id",
+    ON: "dinari_cloud_on",
+    EMAIL: "dinari_cloud_email",
+    DIRTY: "dinari_dirty",
+    PLAN: "dinari_plan",
+    LIC: "dinari_lic_ok",
+    MSG: "dinari_lic_msg",
+    TOK: "dinari_tok",
+    TOK_EXP: "dinari_tok_exp"
+  };
   const TABS = {
-    Transactions: ["ID","Date","Type","Desc","Person","SentAmt","SentCur","SentAcc","RecAmt","RecCur","RecAcc","Fee","CostDA","FXGainDA","DueDate"],
-    Accounts: ["Name","Category","DefaultCur"],
-    People: ["Name","Email","Phone","Notes"],
-    Reminders: ["ID","Person","Email","Amount","Currency","Type","DueDate","RepeatDays","Status","LastSent","Note"]
+    Transactions: ["ID", "Date", "Type", "Desc", "Person", "SentAmt", "SentCur", "SentAcc", "RecAmt", "RecCur", "RecAcc", "Fee", "CostDA", "FXGainDA", "DueDate"],
+    Accounts: ["Name", "Category", "DefaultCur"],
+    People: ["Name", "Email", "Phone", "Notes"],
+    Reminders: ["ID", "Person", "Email", "Amount", "Currency", "Type", "DueDate", "RepeatDays", "Status", "LastSent", "Note"],
+    Subscriptions: ["id", "entryKind", "name", "amount", "currency", "cycle", "customDays", "nextDueDate", "processingMode", "paymentAccount", "expenseAccount", "provider", "active", "pendingNotification", "lastProcessedDueDate", "lastPaidDate", "notes", "createdAt"]
   };
   const STATE_KEY = { Transactions: "transactions", Accounts: "accounts", People: "peopleContacts", Reminders: "reminders" };
   const $ = id => document.getElementById(id);
   const placeholder = v => /PUT_YOUR|YOUR_/.test(v);
-  let token = null, tokenExp = 0, tokenClient = null, pushTimer = null, pushing = false;
+
+  let token = sessionStorage.getItem(K.TOK) || null;
+  let tokenExp = Number(sessionStorage.getItem(K.TOK_EXP) || 0);
+  let tokenClient = null;
+  let pushTimer = null;
+  let pushing = false;
 
   function loadGIS() {
     return new Promise((res, rej) => {
       if (window.google && google.accounts && google.accounts.oauth2) return res();
       const s = document.createElement("script");
-      s.src = "https://accounts.google.com/gsi/client"; s.onload = res; s.onerror = () => rej(new Error("تعذر الاتصال بخدمة Google"));
+      s.src = "https://accounts.google.com/gsi/client";
+      s.onload = res;
+      s.onerror = () => rej(new Error("تعذر الاتصال بخدمة Google"));
       document.head.appendChild(s);
     });
   }
+
   async function getToken(interactive) {
     if (token && Date.now() < tokenExp - 60000) return token;
     await loadGIS();
+    const savedEmail = localStorage.getItem(K.EMAIL) || "";
     return new Promise((resolve, reject) => {
       tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: CFG.CLIENT_ID, scope: SCOPES,
+        client_id: CFG.CLIENT_ID,
+        scope: SCOPES,
+        hint: savedEmail || undefined,
         callback: r => {
           if (r.error) return reject(new Error(r.error));
-          token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000; resolve(token);
+          token = r.access_token;
+          tokenExp = Date.now() + (r.expires_in || 3600) * 1000;
+          try {
+            sessionStorage.setItem(K.TOK, token);
+            sessionStorage.setItem(K.TOK_EXP, String(tokenExp));
+          } catch (e) {}
+          resolve(token);
         },
         error_callback: e => reject(new Error(e.type || "cancelled"))
       });
-      tokenClient.requestAccessToken({ prompt: interactive ? "consent" : "" });
+      const reqOpts = { prompt: interactive ? (savedEmail ? "select_account" : "consent") : "" };
+      if (savedEmail) reqOpts.login_hint = savedEmail;
+      tokenClient.requestAccessToken(reqOpts);
     });
   }
+
   async function api(url, opt = {}) {
     const t = await getToken(false);
     const r = await fetch(url, { ...opt, headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" } });
     if (!r.ok) throw new Error("Google API " + r.status);
     return r.json();
   }
+
+  async function ensureTabsExist(sid) {
+    const meta = await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}?fields=sheets.properties.title`);
+    const existing = new Set((meta.sheets || []).map(s => s.properties && s.properties.title));
+    const missing = Object.keys(TABS).filter(name => !existing.has(name));
+    if (missing.length > 0) {
+      await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}:batchUpdate`, {
+        method: "POST",
+        body: JSON.stringify({ requests: missing.map(title => ({ addSheet: { properties: { title } } })) })
+      });
+    }
+  }
+
   async function ensureSheet() {
     let id = localStorage.getItem(K.SID);
-    if (id) { try { await api(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=spreadsheetId`); return id; } catch (e) { id = null; } }
+    if (id) {
+      try {
+        await api(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=spreadsheetId`);
+        await ensureTabsExist(id);
+        return id;
+      } catch (e) { id = null; }
+    }
     const q = encodeURIComponent(`name='${CFG.SHEET_NAME}' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`);
-    const found = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`);
-    if (found.files && found.files.length) id = found.files[0].id;
-    else {
-      const c = await api("https://sheets.googleapis.com/v4/spreadsheets", { method: "POST", body: JSON.stringify({
-        properties: { title: CFG.SHEET_NAME, locale: "fr_FR" }, sheets: Object.keys(TABS).map(n => ({ properties: { title: n } })) }) });
+    const found = await api(`https://sheets.googleapis.com/v3/files?q=${q}&fields=files(id)`);
+    if (found.files && found.files.length) {
+      id = found.files[0].id;
+      await ensureTabsExist(id);
+    } else {
+      const c = await api("https://sheets.googleapis.com/v4/spreadsheets", {
+        method: "POST",
+        body: JSON.stringify({
+          properties: { title: CFG.SHEET_NAME, locale: "fr_FR" },
+          sheets: Object.keys(TABS).map(n => ({ properties: { title: n } }))
+        })
+      });
       id = c.spreadsheetId;
       await pushAll(id);
     }
-    localStorage.setItem(K.SID, id); return id;
+    localStorage.setItem(K.SID, id);
+    return id;
   }
-  const rowsOf = n => [TABS[n], ...state[STATE_KEY[n]].map(o => TABS[n].map(h => o[h] ?? o[h.charAt(0).toLowerCase() + h.slice(1)] ?? ""))];
+
+  function listOfTab(n) {
+    if (n === "Subscriptions") {
+      return (window.MaliSubscriptions && typeof window.MaliSubscriptions.loadSubscriptions === "function")
+        ? window.MaliSubscriptions.loadSubscriptions()
+        : (state.subscriptions || []);
+    }
+    return state[STATE_KEY[n]] || [];
+  }
+
+  const rowsOf = n => [
+    TABS[n],
+    ...listOfTab(n).map(o => TABS[n].map(h => {
+      const v = o[h] ?? o[h.charAt(0).toLowerCase() + h.slice(1)];
+      return v === undefined || v === null ? "" : v;
+    }))
+  ];
+
   async function pushAll(sid) {
-    sid = sid || localStorage.getItem(K.SID); if (!sid) return;
+    sid = sid || localStorage.getItem(K.SID);
+    if (!sid) return;
+    await ensureTabsExist(sid);
     const names = Object.keys(TABS);
-    await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchClear`, { method: "POST", body: JSON.stringify({ ranges: names }) });
-    await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate`, { method: "POST",
-      body: JSON.stringify({ valueInputOption: "RAW", data: names.map(n => ({ range: n + "!A1", values: rowsOf(n) })) }) });
+    await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchClear`, {
+      method: "POST", body: JSON.stringify({ ranges: names })
+    });
+    await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({ valueInputOption: "RAW", data: names.map(n => ({ range: n + "!A1", values: rowsOf(n) })) })
+    });
     localStorage.setItem(K.DIRTY, "0");
   }
+
   async function pullAll(sid) {
+    await ensureTabsExist(sid);
     const names = Object.keys(TABS);
-    const qs = names.map(n => "ranges=" + n).join("&");
+    const qs = names.map(n => "ranges=" + encodeURIComponent(n)).join("&");
     const d = await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values:batchGet?${qs}&valueRenderOption=UNFORMATTED_VALUE`);
     d.valueRanges.forEach((vr, i) => {
-      const v = vr.values || []; if (v.length < 2) { if (names[i] !== "Accounts") state[STATE_KEY[names[i]]] = []; return; }
-      const h = v[0]; state[STATE_KEY[names[i]]] = v.slice(1).map(r => Object.fromEntries(h.map((k, j) => [k, r[j] ?? ""])));
+      const tabName = names[i];
+      const v = vr.values || [];
+      if (v.length < 2) {
+        if (tabName === "Subscriptions") {
+          if (window.MaliSubscriptions) window.MaliSubscriptions.saveSubscriptions([]);
+        } else if (tabName !== "Accounts") {
+          state[STATE_KEY[tabName]] = [];
+        }
+        return;
+      }
+      const h = v[0];
+      const objs = v.slice(1).map(r => Object.fromEntries(h.map((k, j) => [k, r[j] ?? ""])));
+      if (tabName === "Subscriptions") {
+        if (window.MaliSubscriptions) window.MaliSubscriptions.saveSubscriptions(objs);
+      } else {
+        state[STATE_KEY[tabName]] = objs;
+      }
     });
     if (!state.accounts.length) state.accounts = [...DEFAULT_ACCOUNTS];
-    persistLocal(); renderAll();
+    localStorage.setItem(K.DIRTY, "0");
+    persistLocal();
+    renderAll();
   }
+
   function schedulePush() {
     localStorage.setItem(K.DIRTY, "1");
-    clearTimeout(pushTimer); pushTimer = setTimeout(flush, 1500);
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(flush, 1500);
   }
+
   async function flush() {
     if (pushing || localStorage.getItem(K.ON) !== "1" || !navigator.onLine) return;
     pushing = true;
-    try { await pushAll(); setStatus("تمت المزامنة ✓"); } catch (e) { setStatus("تعذرت المزامنة — ستُعاد المحاولة تلقائياً"); }
+    try {
+      await pushAll();
+      setStatus("تمت المزامنة ✓");
+    } catch (e) {
+      // لا نفتح نافذة منبثقة مزعجة عند فشل التجديد الصامت في الخلفية
+      localStorage.setItem(K.DIRTY, "1");
+      setStatus("اضغط «مزامنة الآن» لتجديد الجلسة");
+    }
     pushing = false;
   }
+
   async function licenseCheck() {
     if (placeholder(CFG.LICENSE_URL)) return { active: true, plan: "CLOUD" };
     let url = `${CFG.LICENSE_URL}?action=checkLicense&deviceId=${encodeURIComponent(state.deviceId)}`;
     if (token) url += "&token=" + encodeURIComponent(token);
-    const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status);
+    const r = await fetch(url);
+    if (!r.ok) throw new Error("HTTP " + r.status);
     return r.json();
   }
 
@@ -104,71 +218,197 @@
   window.verifyDeviceOnServer = async function () {
     const d = await licenseCheck();
     localStorage.setItem(K.PLAN, d.plan || "LOCAL");
-    if (d.active) { localStorage.setItem(K.LIC, "1"); localStorage.removeItem(K.MSG); } else { localStorage.removeItem(K.LIC); localStorage.setItem(K.MSG, d.message || ""); }
+    if (d.active) { localStorage.setItem(K.LIC, "1"); localStorage.removeItem(K.MSG); }
+    else { localStorage.removeItem(K.LIC); localStorage.setItem(K.MSG, d.message || ""); }
     return d.active ? { approved: true, paymentMsg: "" } : { approved: false, paymentMsg: d.message || "الجهاز بانتظار التفعيل من البائع." };
   };
   window.postToSheet = async function () { if (localStorage.getItem(K.ON) === "1") schedulePush(); };
   window.syncFromSheet = async function (show = true) {
     if (localStorage.getItem(K.ON) !== "1") return;
     try {
-      await getToken(false); const sid = await ensureSheet();
-      if (localStorage.getItem(K.DIRTY) === "1") await pushAll(sid); else await pullAll(sid);
-      setStatus("تمت المزامنة ✓"); if (show) showToast("تمت المزامنة مع حسابك");
-    } catch (e) { setStatus("اضغط «ربط حسابي» لإعادة الاتصال"); }
+      await getToken(show); // إذا ضغط المستخدم يدوياً "مزامنة الآن" نسمح بالتجديد إن انتهت الجلسة
+      const sid = await ensureSheet();
+      const cloudHas = await hasData(sid);
+      const localEmpty = !(state.transactions && state.transactions.length > 0);
+      if (cloudHas && localEmpty) {
+        await pullAll(sid);
+      } else if (localStorage.getItem(K.DIRTY) === "1" || !cloudHas) {
+        await pushAll(sid);
+      } else {
+        await pullAll(sid);
+      }
+      setStatus("تمت المزامنة ✓");
+      if (show) showToast("تمت المزامنة مع حسابك بنجاح");
+    } catch (e) {
+      setStatus("اضغط «مزامنة الآن» لإعادة الاتصال بحساب Google");
+    }
   };
   window.resetPaymentLock = function () {};
   const origUI = window.updateDeviceAndEmailUI;
-  window.updateDeviceAndEmailUI = function () { origUI(); gate(); renderCard(); };
+  window.updateDeviceAndEmailUI = function () { origUI(); gate(); renderCard(); renderReferralBanners(); };
+
+  async function hasData(sid) {
+    const d = await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Transactions!A2:A3`);
+    return !!(d.values && d.values.length);
+  }
 
   async function connect() {
     try {
       if (localStorage.getItem(K.PLAN) !== "CLOUD" && !placeholder(CFG.LICENSE_URL)) {
-        const d = await licenseCheck(); localStorage.setItem(K.PLAN, d.plan || "LOCAL");
-        if (d.plan !== "CLOUD") return showToast("ميزة الربط بالبريد تتطلب ترقية — تواصل مع البائع");
+        const d = await licenseCheck();
+        localStorage.setItem(K.PLAN, d.plan || "LOCAL");
+        if (d.plan !== "CLOUD") return showToast("ميزة الربط السحابي تتطلب التفعيل — شاهد العرض في الأسفل");
       }
       setStatus("جاري طلب الموافقة من Google...");
       await getToken(true);
       const info = await (await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: "Bearer " + token } })).json();
-      state.licenseEmail = info.email || ""; localStorage.setItem(K.EMAIL, state.licenseEmail);
-      const d = await licenseCheck();                       // يسجّل البريد الموثّق عند البائع
+      state.licenseEmail = info.email || "";
+      localStorage.setItem(K.EMAIL, state.licenseEmail);
+      const d = await licenseCheck();
       if (d.plan !== "CLOUD" && !placeholder(CFG.LICENSE_URL)) return showToast("حسابك غير مفعّل لميزة الربط بعد");
-      localStorage.setItem(K.ON, "1"); const sid = await ensureSheet();
-      if (localStorage.getItem(K.DIRTY) === "1" || !(await hasData(sid))) await pushAll(sid); else await pullAll(sid);
-      persistLocal(); updateDeviceAndEmailUI(); setStatus("تم الربط وإنشاء جدولك في Google Drive ✓"); showToast("تم الربط بنجاح");
+
+      localStorage.setItem(K.ON, "1");
+      localStorage.setItem(K.PLAN, "CLOUD");
+      const sid = await ensureSheet();
+      const cloudHas = await hasData(sid);
+      const localEmpty = !(state.transactions && state.transactions.length > 0);
+
+      // استيراد البيانات تلقائياً عند الربط من جهاز جديد إذا وُجدت بيانات في السحابة
+      if (cloudHas && (localEmpty || localStorage.getItem(K.DIRTY) !== "1")) {
+        await pullAll(sid);
+        setStatus("تم استيراد بياناتك من Google Drive بنجاح ✓");
+        showToast("تم استيراد بياناتك من السحابة بنجاح");
+      } else {
+        await pushAll(sid);
+        setStatus("تم الربط ورفع بياناتك إلى Google Drive ✓");
+        showToast("تم الربط والمزامنة بنجاح");
+      }
+      persistLocal();
+      updateDeviceAndEmailUI();
     } catch (e) { setStatus("لم يكتمل الربط: " + e.message); }
   }
-  async function hasData(sid) { const d = await api(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Transactions!A2:A3`); return !!(d.values && d.values.length); }
-  function disconnect() { localStorage.setItem(K.ON, "0"); token = null; tokenExp = 0; renderCard(); showToast("تم فصل الحساب — بياناتك باقية على الجهاز وفي جدولك"); }
-  let installEv = null;
-  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEv = e; renderCard(); });
-  window.addEventListener("appinstalled", () => { installEv = null; renderCard(); });
-  const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-  function installBlock() {
-    if (standalone()) return "";
-    if (installEv) return '<button id="install-btn" class="w-full py-3 bg-emerald-600 text-white font-bold rounded-xl">⬇️ تثبيت التطبيق على هاتفي</button>';
-    const ios = /iphone|ipad/i.test(navigator.userAgent);
-    return '<div class="text-sm bg-amber-50 border border-amber-200 rounded-xl p-3 leading-7">' + (ios
-      ? "لتثبيت التطبيق: افتح الرابط في <b>Safari</b> ← زر المشاركة ← <b>إضافة إلى الشاشة الرئيسية</b>."
-      : "لتثبيت التطبيق: افتح الرابط في <b>Chrome</b> (وليس داخل تيليغرام) ← القائمة ⋮ ← <b>تثبيت التطبيق</b> أو <b>إضافة إلى الشاشة الرئيسية</b>.") + "</div>";
+
+  function disconnect() {
+    localStorage.setItem(K.ON, "0");
+    token = null;
+    tokenExp = 0;
+    try { sessionStorage.removeItem(K.TOK); sessionStorage.removeItem(K.TOK_EXP); } catch (e) {}
+    renderCard();
+    renderReferralBanners();
+    showToast("تم فصل الحساب — بياناتك باقية على الجهاز وفي جدولك");
   }
+
   function setStatus(m) { const e = $("cloud-status"); if (e) e.textContent = m; }
+
+  function isCloudFullyActive() {
+    return localStorage.getItem(K.ON) === "1" || localStorage.getItem(K.PLAN) === "CLOUD";
+  }
+
+  function buildInviteShareText() {
+    const appUrl = window.location.origin + window.location.pathname.replace(/[^/]*$/, "home.html");
+    return [
+      "مرحباً! أستخدم تطبيق Dinari الذكي لإدارة أموالي، ديوني، ومخزوني بسهولة وخصوصية تامة على Google Drive.",
+      "",
+      `🎁 استخدم كود الدعوة الخاص بي: ${state.deviceId}`,
+      "وسيتحصّل اشتراكك على تخفيض فوري 500 دج عند مراسلة البائع، كما ستحصل على نظام متكامل للسيولة والتوفير!",
+      "",
+      `رابط التطبيق: ${appUrl}`,
+      `مراسلة البائع للتفعيل: ${CFG.CONTACT}`
+    ].join("\n");
+  }
+
+  function referralBannerHtml() {
+    const code = state.deviceId || "—";
+    return `
+      <div class="bg-gradient-to-l from-indigo-600 via-indigo-700 to-sky-700 text-white rounded-2xl p-5 shadow-md space-y-3.5">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <span class="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-extrabold mb-1.5">عرض خاص للتفعيل والمزامنة</span>
+            <h3 class="text-base sm:text-lg font-black leading-snug">☁️ احصل على المزامنة السحابية مجاناً أو فعّلها بـ 500 دج فقط!</h3>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div class="bg-white/10 backdrop-blur-sm rounded-xl p-3 border border-white/20 space-y-1">
+            <div class="font-extrabold text-amber-200">1) الخيار المجاني (نظام الدعوة):</div>
+            <p class="leading-relaxed text-white/95">ادعُ صديقاً للاشتراك في Dinari وأعطه كود الدعوة الخاص بك؛ سيحصل صديقك على <strong>تخفيض فوري 500 دج</strong> عند إرسال كودك للبائع، وتُفعّل لك <strong>المزامنة السحابية مجاناً</strong> فور تفعيل اشتراكه!</p>
+          </div>
+          <div class="bg-white/10 backdrop-blur-sm rounded-xl p-3 border border-white/20 space-y-1">
+            <div class="font-extrabold text-emerald-200">2) الخيار المباشر:</div>
+            <p class="leading-relaxed text-white/95">فعّل المزامنة السحابية التلقائية على Google Drive فوراً مقابل <strong>500 دج فقط لمرة واحدة</strong> لحفظ بياناتك واسترجاعها من أي جهاز.</p>
+          </div>
+        </div>
+        <div class="bg-slate-900/30 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border border-white/15">
+          <div class="text-xs">كود الدعوة الخاص بك: <span dir="ltr" class="font-mono font-black text-amber-200 select-all px-2 py-0.5 bg-black/25 rounded-lg">${code}</span></div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-ref-copy="1" class="px-3 py-1.5 bg-white text-indigo-900 hover:bg-indigo-50 text-xs font-extrabold rounded-lg transition">📋 نسخ كود الدعوة</button>
+            <button type="button" data-ref-wa="1" class="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold rounded-lg transition">📤 مشاركة الدعوة عبر واتساب</button>
+            <a href="${CFG.CONTACT}" target="_blank" rel="noopener" class="px-3 py-1.5 bg-sky-500 hover:bg-sky-600 text-white text-xs font-extrabold rounded-lg transition text-center">💬 مراسلة البائع للتفعيل</a>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function bindReferralActions(host) {
+    if (!host) return;
+    const copyBtn = host.querySelector("[data-ref-copy]");
+    if (copyBtn) {
+      copyBtn.onclick = () => {
+        const text = state.deviceId || "";
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+        if (typeof showToast === "function") showToast("تم نسخ كود الدعوة: " + text);
+      };
+    }
+    const waBtn = host.querySelector("[data-ref-wa]");
+    if (waBtn) {
+      waBtn.onclick = () => {
+        const msg = buildInviteShareText();
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msg).catch(() => {});
+        window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank", "noopener");
+      };
+    }
+  }
+
+  function renderReferralBanners() {
+    const show = !isCloudFullyActive();
+    ["dash-referral-host", "settings-referral-host"].forEach(id => {
+      const host = $(id);
+      if (!host) return;
+      if (!show) {
+        host.innerHTML = "";
+        host.classList.add("hidden");
+      } else {
+        host.classList.remove("hidden");
+        host.innerHTML = referralBannerHtml();
+        bindReferralActions(host);
+      }
+    });
+  }
+  window.renderReferralBanners = renderReferralBanners;
 
   function renderCard() {
     let c = $("cloud-card");
     if (!c) {
-      c = document.createElement("div"); c.id = "cloud-card"; c.className = "bg-white border border-slate-200 rounded-2xl p-5 space-y-3";
-      const host = $("tab-accounts"); if (host) host.prepend(c);
-      ["license-webapp-input", "webapp-url-input", "user-license-email"].forEach(i => { const el = $(i); if (el && el.parentElement) el.parentElement.classList.add("hidden"); });
+      c = document.createElement("div");
+      c.id = "cloud-card";
+      c.className = "bg-white border border-slate-200 rounded-2xl p-5 space-y-3 shadow-sm";
+      const host = $("cloud-host-settings") || $("tab-accounts");
+      if (host) host.prepend(c);
+      ["license-webapp-input", "webapp-url-input", "user-license-email"].forEach(i => {
+        const el = $(i);
+        if (el && el.parentElement) el.parentElement.classList.add("hidden");
+      });
     }
     const on = localStorage.getItem(K.ON) === "1";
-    c.innerHTML = `<div class="font-extrabold text-slate-800">☁️ حفظ بياناتك في حسابك على Google</div>
-      <p class="text-xs text-slate-500">ينشئ التطبيق تلقائياً جدولاً خاصاً بك في Google Drive، ولا يصل أحد إلى بياناتك غيرك.</p>
-      <div class="text-xs"><b>الحساب:</b> <span dir="ltr">${on ? (localStorage.getItem(K.EMAIL) || "") : "غير مربوط"}</span></div>
-      <div class="flex gap-2"><button id="cloud-btn" class="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl">${on ? "مزامنة الآن" : "ربط حسابي في Google"}</button>
-      ${on ? '<button id="cloud-off" class="px-4 py-2 bg-slate-100 text-slate-700 text-xs font-bold rounded-xl">فصل</button>' : ""}</div>
-       <div id="cloud-status" class="text-[11px] text-slate-500"></div>
-  <div class="text-[11px] text-slate-400 pt-1">بالربط أو الاستخدام، فإنك توافق على <a href="privacy.html" target="_blank" class="text-indigo-600 underline font-bold">سياسة الخصوصية</a> و<a href="terms.html" target="_blank" class="text-indigo-600 underline font-bold">شروط الاستخدام</a>.</div>${installBlock()}`;
-    if ($("install-btn")) $("install-btn").onclick = async () => { installEv.prompt(); await installEv.userChoice; installEv = null; renderCard(); };
+    c.innerHTML = `
+      <div class="font-extrabold text-slate-800">☁️ حفظ بياناتك في حسابك على Google</div>
+      <p class="text-xs text-slate-500">ينشئ التطبيق تلقائياً جدولاً خاصاً بك في Google Drive (${CFG.SHEET_NAME}) يشمل المعاملات والحسابات والديون والتذكيرات والاشتراكات.</p>
+      <div class="text-xs"><b>الحساب المربوط:</b> <span dir="ltr">${on ? (localStorage.getItem(K.EMAIL) || "") : "غير مربوط"}</span></div>
+      <div class="flex flex-wrap gap-2">
+        <button id="cloud-btn" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl">${on ? "مزامنة الآن" : "ربط حسابي في Google"}</button>
+        ${on ? '<button id="cloud-off" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">فصل الحساب</button>' : ""}
+      </div>
+      <div id="cloud-status" class="text-[11px] text-slate-500"></div>`;
+
     $("cloud-btn").onclick = on ? () => window.syncFromSheet(true) : connect;
     if ($("cloud-off")) $("cloud-off").onclick = disconnect;
   }
@@ -178,27 +418,34 @@
     const locked = !placeholder(CFG.LICENSE_URL) && localStorage.getItem(K.LIC) !== "1";
     state.paymentDueMsg = locked ? (localStorage.getItem(K.MSG) || "") : "";
     if (!locked) { if (g) g.remove(); return; }
-    if (!g) { g = document.createElement("div"); g.id = "gate"; g.style.cssText = "position:fixed;inset:0;z-index:9999;background:#f8fafc;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center"; document.body.appendChild(g); }
+    if (!g) {
+      g = document.createElement("div");
+      g.id = "gate";
+      g.style.cssText = "position:fixed;inset:0;z-index:9999;background:#f8fafc;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center";
+      document.body.appendChild(g);
+    }
     g.innerHTML = `<div style="max-width:380px" class="space-y-4"><div style="font-size:42px">🔒</div>
       <h2 class="font-extrabold text-xl">تفعيل التطبيق</h2>
       <p class="text-sm text-slate-600">${localStorage.getItem(K.MSG) || "هذا الجهاز بانتظار التفعيل. أرسل المعرّف التالي إلى البائع على تيليغرام ثم اضغط «تحقق»."}</p>
       <div dir="ltr" class="font-mono font-bold bg-white border rounded-xl p-3 select-all">${state.deviceId}</div>
-      <a href="${CFG.CONTACT}" class="block text-indigo-700 font-bold text-sm">مراسلة البائع على تيليغرام</a>
-  <button id="gate-btn" class="px-6 py-2 bg-indigo-600 text-white font-bold rounded-xl text-sm">تحقق</button>
-  <div class="pt-3 text-xs text-slate-400 flex items-center justify-center gap-3">
-    <a href="home.html" target="_blank" class="underline hover:text-indigo-600">حول التطبيق</a>
-    <span>•</span>
-    <a href="privacy.html" target="_blank" class="underline hover:text-indigo-600">سياسة الخصوصية</a>
-    <span>•</span>
-    <a href="terms.html" target="_blank" class="underline hover:text-indigo-600">شروط الاستخدام</a>
-  </div></div>`;
-
+      <a href="${CFG.CONTACT}" target="_blank" rel="noopener" class="block text-indigo-700 font-bold text-sm">مراسلة البائع على تيليغرام</a>
+      <button id="gate-btn" class="px-6 py-2 bg-indigo-600 text-white font-bold rounded-xl text-sm">تحقق</button></div>`;
     $("gate-btn").onclick = recheck;
   }
+
   async function recheck() {
-    try { await window.verifyDeviceOnServer(); } catch (e) { if (localStorage.getItem(K.LIC) !== "1") localStorage.setItem(K.MSG, "تعذّر الاتصال بالخادم. تأكد من الإنترنت ثم اضغط «تحقق»."); }
+    try { await window.verifyDeviceOnServer(); } catch (e) {
+      if (localStorage.getItem(K.LIC) !== "1") localStorage.setItem(K.MSG, "تعذّر الاتصال بالخادم. تأكد من الإنترنت ثم اضغط «تحقق».");
+    }
     gate();
+    renderReferralBanners();
   }
+
   window.addEventListener("online", () => { flush(); recheck(); });
-  window.addEventListener("DOMContentLoaded", () => setTimeout(() => { renderCard(); gate(); if (navigator.onLine) recheck(); }, 0));
+  window.addEventListener("DOMContentLoaded", () => setTimeout(() => {
+    renderCard();
+    renderReferralBanners();
+    gate();
+    if (navigator.onLine) recheck();
+  }, 0));
 })();

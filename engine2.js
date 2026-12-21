@@ -1,10 +1,13 @@
 /* ============================================================================
  * Dinari — المحرك المحاسبي والمخزني الشامل (engine2.js)
- * - يحافظ على قواعد المحرك التاريخي converter (Lots / FIFO / Debt / DAG / Fee)
- * - إصلاح الرصيد السالب (-10 EUR) وظهور (+0.00 EUR) عند تسوية الديون
- * - عزل ACCRUAL و ACCRUAL_INCOME عن السيولة والمؤشرات المؤكدة
- * - حساب مؤشرات الأداء والتوفير الشهرية، تحليل النفقات، ونمو السيولة عبر الأشهر
- * - إدارة العملات والعملة الافتراضية + الجرد السريع مع مزامنة موحدة لـ Google Sheets
+ * الأصناف الستة المعتمدة:
+ *  1) liquid: سيولة ونقدية (الصندوق، بريدي موب، البنوك، محافظ العملات)
+ *  2) asset: ممتلكات وأصول (سكن، سيارة، أرض، ذهب، معدات)
+ *  3) trade: بضاعة وتجارة (مخزون السلع، عملات التجارة)
+ *  4) receivable: ديون لنا / مستحقات (إقراض، سلفيات، مستحقات الزبائن)
+ *  5) payable: ديون علينا / التزامات (اقتراض، أمانات، ديون الموردين)
+ *  6) expense: مصاريف وخسائر (استهلاك، فواتير، تلف، خسارة بيع)
+ *  + income: إيرادات ودخل (رواتب، مبيعات، أرباح)
  * ============================================================================ */
 (function (global) {
   "use strict";
@@ -16,6 +19,7 @@
 
   const DEFAULT_CUR_KEY = "dinari_default_cur";
   const CUSTOM_CURS_KEY = "dinari_custom_curs";
+  const DELETED_CURS_KEY = "dinari_deleted_curs";
   const AUDIT_CFG_KEY = "dinari_audit_cfg";
 
   const ACCOUNT_CATEGORIES = [
@@ -24,17 +28,26 @@
       label: "سيولة ونقدية",
       shortLabel: "سيولة",
       badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
-      summary: "الأموال الجاهزة المتوفرة تحت يدك الآن بمختلف العملات.",
-      impact: "تُجمع أرصدتها في بطاقات «السيولة المتاحة» في الرئيسية، وتُحسب تكلفتها بالسحب من الأقدم.",
-      examples: "الصندوق النقدي، المحفظة الرئيسية، الحساب البنكي، CCP، محفظة اليورو/الدولار، باي بال."
+      summary: "الأموال الجاهزة المتوفرة تحت يدك الآن (الصندوق، بريدي موب، البنك، محافظ العملات).",
+      impact: "تُجمع أرصدتها في بطاقات «السيولة المتاحة» وتخضع لـ FIFO عند تبديل العملات.",
+      examples: "الصندوق النقدي، المحفظة الرئيسية، بريدي موب، الحساب البنكي، محفظة اليورو/الدولار، باي بال، وايز."
+    },
+    {
+      id: "asset",
+      label: "ممتلكات وأصول",
+      shortLabel: "أصول",
+      badgeClass: "bg-purple-50 text-purple-700 border-purple-200",
+      summary: "الممتلكات الثابتة والقيمة المحفوظة (سكن، سيارة، أرض، ذهب، معدات عمل).",
+      impact: "تُحسب قيمتها بالدينار وتُضاف لـ «صافي الثروة الحقيقية» ولا تُعد مصروفاً شهرياً يفسد نسبة التوفير.",
+      examples: "سيارة شخصية/نقل، شقة، قطعة أرض، سبائك ذهب، أجهزة حاسوب ومعدات."
     },
     {
       id: "trade",
       label: "بضاعة وتجارة",
       shortLabel: "تجارة",
       badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
-      summary: "السلع أو العملات المشتراة خصيصاً بغرض التجارة وإعادة البيع.",
-      impact: "يُجمع المتبقي الفعلي من تكلفتها فقط في «تكلفة المنتجات / التجارة» دون المحافظ الوسيطة.",
+      summary: "السلع أو العملات المشتراة خصيصاً للتجارة وإعادة البيع.",
+      impact: "تُحسب بالتكلفة التاريخية المتبقية (FIFO) وتُظهر تكلفة المخزون وأرباح البيع الصافية.",
       examples: "المنتجات / التجارة، مخزون المحل، طلبات AliExpress، رصيد تجارة USDT."
     },
     {
@@ -43,26 +56,26 @@
       shortLabel: "لنا",
       badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
       summary: "أموال ومستحقات لك عند الزبائن أو الأشخاص الذين أقرضتهم.",
-      impact: "تُعرض في تبويب «الأشخاص والديون» ولا تُضاف إلى السيولة النقدية المتاحة.",
-      examples: "إقراض، دين الزبون أحمد، مستحقات عند شركة التوصيل."
+      impact: "تظهر في تبويب الديون ضمن المستحقات الإيجابية وتُضاف إلى صافي الثروة.",
+      examples: "إقراض، سلفية صديق، ديون الزبون أحمد، مستحقات عند شركة التوصيل."
     },
     {
       id: "payable",
       label: "ديون علينا / التزامات",
       shortLabel: "علينا",
       badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
-      summary: "قروض أو فواتير ومستحقات للموردين يجب عليك سدادها.",
-      impact: "تُعرض منفصلة في تبويب الديون لمنع ظهور أرصدة سالبة مربكة في الرئيسية.",
-      examples: "اقتراض، أمانات، دين المورد علي، مشتريات بالآجل."
+      summary: "قروض أو أمانات أو مستحقات للموردين عليك سدادها.",
+      impact: "تظهر منفصلة في تبويب الديون وتُطرح التزاماتها من صافي الثروة لمنع الأرصدة السالبة المضللة.",
+      examples: "اقتراض، أمانات، دين المورد علي، مشتريات بضاعة بالآجل."
     },
     {
       id: "expense",
-      label: "مصاريف واستهلاك",
+      label: "مصاريف وخسائر",
       shortLabel: "مصروف",
       badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
-      summary: "النفقات التشغيلية أو الشخصية غير المستردة.",
-      impact: "تُحتسب ضمن «المصاريف الشهرية» ومعدل الادخار مع فصل الالتزامات غير المؤكدة.",
-      examples: "مصاريف، إيجار المحل، فواتير الكهرباء والإنترنت، شحن ونقل."
+      summary: "نفقات استهلاكية (أكل، فواتير، نقل، كراء) وخسائر مالية أو تلف سلع.",
+      impact: "تُحسب ضمن المصاريف الشهرية ومؤشرات تقليص النفقات ومعدل الادخار.",
+      examples: "إيجار، فواتير كهرباء وإنترنت، شحن ونقل، خسارة تلف بضاعة، فرق بيع بالخسارة."
     }
   ];
 
@@ -75,6 +88,7 @@
     { Name: "محفظة اليورو", Category: "liquid", DefaultCur: "EUR" },
     { Name: "محفظة الدولار", Category: "liquid", DefaultCur: "USD" },
     { Name: "المنتجات / التجارة", Category: "trade", DefaultCur: "USD" },
+    { Name: "الممتلكات والأصول", Category: "asset", DefaultCur: "DA" },
     { Name: "إقراض", Category: "receivable", DefaultCur: "DA" },
     { Name: "اقتراض", Category: "payable", DefaultCur: "DA" },
     { Name: "أمانات", Category: "payable", DefaultCur: "DA" },
@@ -103,10 +117,8 @@
     return new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10) + days)).toISOString().slice(0, 10);
   }
 
-  /* ---- إدارة العملات والعملة الافتراضية ---- */
   function getDefaultCurrency() {
-    const saved = String(localStorage.getItem(DEFAULT_CUR_KEY) || "").trim().toUpperCase();
-    return saved || "DA";
+    return String(localStorage.getItem(DEFAULT_CUR_KEY) || "").trim().toUpperCase() || "DA";
   }
 
   function setDefaultCurrency(cur) {
@@ -118,28 +130,47 @@
     return { ok: true, currency: code };
   }
 
-  function loadCustomCurrencies() {
+  function loadCurrencyList(storageKey) {
     try {
-      const a = JSON.parse(localStorage.getItem(CUSTOM_CURS_KEY) || "[]");
+      const a = JSON.parse(localStorage.getItem(storageKey) || "[]");
       return Array.isArray(a) ? a.map(c => String(c || "").trim().toUpperCase()).filter(Boolean) : [];
     } catch (e) { return []; }
   }
 
-  function saveCustomCurrencies(list) {
+  function saveCurrencyList(storageKey, list) {
     const clean = Array.from(new Set((list || []).map(c => String(c || "").trim().toUpperCase()).filter(Boolean)));
-    localStorage.setItem(CUSTOM_CURS_KEY, JSON.stringify(clean));
+    localStorage.setItem(storageKey, JSON.stringify(clean));
     return clean;
   }
 
+  function loadCustomCurrencies() { return loadCurrencyList(CUSTOM_CURS_KEY); }
+  function saveCustomCurrencies(list) { return saveCurrencyList(CUSTOM_CURS_KEY, list); }
+  function loadDeletedCurrencies() { return loadCurrencyList(DELETED_CURS_KEY); }
+  function saveDeletedCurrencies(list) { return saveCurrencyList(DELETED_CURS_KEY, list); }
+
   function getAllCurrencies() {
-    const base = new Set(["DA", "USDT", "EUR", "USD", getDefaultCurrency(), ...loadCustomCurrencies()]);
+    const deleted = new Set(loadDeletedCurrencies());
+    const defCur = getDefaultCurrency();
+    const base = new Set(["DA"]);
+    ["USDT", "EUR", "USD"].forEach(c => { if (!deleted.has(c)) base.add(c); });
+    loadCustomCurrencies().forEach(c => { if (!deleted.has(c)) base.add(c); });
+    base.add(defCur);
+
     if (global.state && Array.isArray(global.state.accounts)) {
-      global.state.accounts.forEach(a => a && a.DefaultCur && base.add(String(a.DefaultCur).trim().toUpperCase()));
+      global.state.accounts.forEach(a => {
+        if (a && a.DefaultCur) {
+          const code = String(a.DefaultCur).trim().toUpperCase();
+          if (code && !deleted.has(code)) base.add(code);
+        }
+      });
     }
     if (global.state && Array.isArray(global.state.transactions)) {
       global.state.transactions.forEach(t => {
         if (!t) return;
-        [t.SentCur, t.RecCur].forEach(c => c && base.add(String(c).trim().toUpperCase()));
+        [t.SentCur, t.RecCur].forEach(c => {
+          const code = String(c || "").trim().toUpperCase();
+          if (code) base.add(code);
+        });
       });
     }
     return [...base];
@@ -148,6 +179,7 @@
   function addCustomCurrency(cur) {
     const code = String(cur || "").trim().toUpperCase().replace(/\s+/g, "");
     if (!code) return { ok: false, error: "اكتب رمز العملة" };
+    saveDeletedCurrencies(loadDeletedCurrencies().filter(c => c !== code));
     const list = loadCustomCurrencies();
     if (!list.includes(code)) {
       list.push(code);
@@ -181,26 +213,32 @@
       return { ok: false, error: `لا يمكن حذف ${code} لأنها مستخدمة في: ${usage.reasons.join("، ")}.` };
     }
     saveCustomCurrencies(loadCustomCurrencies().filter(c => c !== code));
+    const del = loadDeletedCurrencies();
+    if (!del.includes(code)) {
+      del.push(code);
+      saveDeletedCurrencies(del);
+    }
     if (typeof global.renderAll === "function") global.renderAll();
     return { ok: true, currency: code };
   }
 
-  /* ---- تصنيفات الحسابات الخمسة ---- */
   function inferLegacyCategoryByName(accName) {
     const n = String(accName || "").trim(), low = n.toLowerCase();
     if (!n) return "liquid";
     if (n.includes("إقراض") || n.includes("اقراض") || low.includes("receivable") || n.includes("زبون")) return "receivable";
     if (n.includes("اقتراض") || n.includes("إقتراض") || n.includes("أمان") || n.includes("امان") || n.includes("مورد") || n.includes("دين عل") || low.includes("payable")) return "payable";
-    if (n.includes("مصروف") || n.includes("مصاريف") || low.includes("expense")) return "expense";
-    if (n === "دخل" || n.includes("إيراد") || low.includes("income")) return "income";
+    if (n.includes("سكن") || n.includes("سيار") || n.includes("أرض") || n.includes("ارض") || n.includes("ذهب") || n.includes("ممتلك") || n.includes("أصل") || n.includes("اصل") || low.includes("asset")) return "asset";
     if (n.includes("المنتجات") || n.includes("منتجات") || n.includes("تجارة") || n.includes("مخزون") || n.includes("بضاعة") || low.includes("trade")) return "trade";
+    if (n.includes("مصروف") || n.includes("مصاريف") || n.includes("خسار") || low.includes("expense") || low.includes("loss")) return "expense";
+    if (n === "دخل" || n.includes("إيراد") || low.includes("income")) return "income";
     return "liquid";
   }
 
   function normalizeAccountCategory(cat, accName) {
     const c = String(cat || "").trim().toLowerCase();
     if (c === "liquid" || c === "wallet" || c === "cash" || c === "bank") return "liquid";
-    if (c === "trade" || c === "asset" || c === "inventory" || c === "stock") return "trade";
+    if (c === "asset" || c === "property") return "asset";
+    if (c === "trade" || c === "inventory" || c === "stock") return "trade";
     if (c === "receivable" || c === "payable" || c === "expense" || c === "income") return c;
     if (c === "debt" || !c) return inferLegacyCategoryByName(accName);
     return "liquid";
@@ -209,7 +247,7 @@
   function getAccountCategoryMeta(catId) {
     if (CATEGORY_MAP[catId]) return CATEGORY_MAP[catId];
     if (catId === "income") {
-      return { id: "income", label: "إيرادات ودخل", shortLabel: "دخل", badgeClass: "bg-teal-50 text-teal-700 border-teal-200", summary: "مصدر دخل وإيرادات عامة.", impact: "مصدر إيرادات لا يُحتسب ضمن الديون.", examples: "دخل، راتب، مبيعات." };
+      return { id: "income", label: "إيرادات ودخل", shortLabel: "دخل", badgeClass: "bg-teal-50 text-teal-700 border-teal-200", summary: "إيرادات وأجور وأرباح.", impact: "مصدر دخل يعزز السيولة.", examples: "رواتب، خدمات، مبيعات." };
     }
     return CATEGORY_MAP.liquid;
   }
@@ -291,17 +329,22 @@
     const type = String(txType || "").trim(), s = String(sentAcc || "").trim(), r = String(recAcc || "").trim();
     const sCat = s ? getAccountCategory(s) : "", rCat = r ? getAccountCategory(r) : "";
 
-    if (type === "مصروف" && (rCat === "liquid" || rCat === "trade")) {
+    // تحويل من سيولة إلى أصل (شراء أصل/ممتلكات) هو إجراء صحيح تماماً
+    if ((type === "تحويل" || type === "مصروف") && sCat === "liquid" && rCat === "asset") {
+      return null;
+    }
+
+    if (type === "مصروف" && (rCat === "liquid" || rCat === "trade" || rCat === "asset")) {
       const rLabel = getAccountCategoryMeta(rCat).label;
       return {
-        message: `اخترت نوع «مصروف»، لكن الحساب المستلم «${r}» مصنّف كـ (${rLabel}).`,
+        message: `اخترت نوع «مصروف»، لكن الحساب المستلم «${r}» مصنّف كـ (${rLabel}). نقل المال إلى أصولك أو مخزونك ليس خسارة أو استهلاكاً.`,
         suggestedType: rCat === "trade" ? "شراء عملة-تجارة" : "تحويل",
         fixTypeLabel: rCat === "trade" ? "تغيير النوع إلى «شراء عملة-تجارة»" : "تغيير النوع إلى «تحويل»",
         targetAccount: r, suggestedAccCategory: "expense",
-        fixAccountLabel: `تصنيف «${r}» كـ «مصاريف واستهلاك»`
+        fixAccountLabel: `تصنيف «${r}» كـ «مصاريف وخسائر»`
       };
     }
-    if (type === "دخل" && s && (sCat === "liquid" || sCat === "trade") && r && (rCat === "liquid" || rCat === "trade")) {
+    if (type === "دخل" && s && (sCat === "liquid" || sCat === "trade" || sCat === "asset") && r && (rCat === "liquid" || rCat === "trade" || rCat === "asset")) {
       return {
         message: `اخترت «دخل»، لكنك تنقل من حسابك «${s}» إلى «${r}» وهذا يُعد تحويلاً داخلياً.`,
         suggestedType: rCat === "trade" ? "شراء عملة-تجارة" : "تحويل",
@@ -310,7 +353,7 @@
         fixAccountLabel: `تصنيف «${s}» كـ «إيرادات ودخل»`
       };
     }
-    if ((type === "إقراض" || type === "أمانة") && r && (rCat === "liquid" || rCat === "trade" || rCat === "expense")) {
+    if ((type === "إقراض" || type === "أمانة") && r && (rCat === "liquid" || rCat === "trade" || rCat === "asset" || rCat === "expense")) {
       const rLabel = getAccountCategoryMeta(rCat).label, targetCat = type === "إقراض" ? "receivable" : "payable";
       return {
         message: `اخترت «${type}»، لكن الحساب المستلم «${r}» مصنّف كـ (${rLabel}).`,
@@ -320,7 +363,7 @@
         fixAccountLabel: `تصنيف «${r}» كـ «${getAccountCategoryMeta(targetCat).label}»`
       };
     }
-    if (type === "اقتراض" && s && (sCat === "liquid" || sCat === "trade")) {
+    if (type === "اقتراض" && s && (sCat === "liquid" || sCat === "trade" || sCat === "asset")) {
       return {
         message: `اخترت «اقتراض»، لكن الحساب المرسل «${s}» مصنّف كـ (${getAccountCategoryMeta(sCat).label}).`,
         suggestedType: rCat === "trade" ? "شراء عملة-تجارة" : "تحويل",
@@ -329,28 +372,9 @@
         fixAccountLabel: `تصنيف «${s}» كـ «ديون علينا / التزامات»`
       };
     }
-    if (type === "تحويل" && (rCat === "expense" || rCat === "receivable" || rCat === "payable")) {
-      const sugg = rCat === "expense" ? "مصروف" : (rCat === "receivable" ? "إقراض" : "تسوية");
-      return {
-        message: `الحساب المستلم «${r}» مصنّف كـ (${getAccountCategoryMeta(rCat).label})، بينما نوع المعاملة «تحويل».`,
-        suggestedType: sugg, fixTypeLabel: `تغيير النوع إلى «${sugg}»`,
-        targetAccount: r, suggestedAccCategory: "liquid",
-        fixAccountLabel: `تصنيف «${r}» كـ «سيولة ونقدية»`
-      };
-    }
-    if (type === "شراء عملة-تجارة" && (rCat === "expense" || rCat === "receivable" || rCat === "payable")) {
-      const sugg = rCat === "expense" ? "مصروف" : (rCat === "receivable" ? "إقراض" : "تسوية");
-      return {
-        message: `اخترت «شراء عملة-تجارة»، لكن «${r}» مصنّف كـ (${getAccountCategoryMeta(rCat).label}).`,
-        suggestedType: sugg, fixTypeLabel: `تغيير النوع إلى «${sugg}»`,
-        targetAccount: r, suggestedAccCategory: "trade",
-        fixAccountLabel: `تصنيف «${r}» كـ «بضاعة وتجارة»`
-      };
-    }
     return null;
   }
 
-  /* ---- الجرد السريع وتسوية الفروقات ---- */
   function getAuditConfig() {
     try {
       const raw = JSON.parse(localStorage.getItem(AUDIT_CFG_KEY) || "null");
@@ -386,7 +410,6 @@
   function buildReconciliationItems(engineResult) {
     const engine = engineResult || runMaliValuationEngine((global.state && global.state.transactions) || []);
     const items = [], seen = new Set();
-
     getAccountsList().forEach(a => {
       if (!a || !a.Name) return;
       const name = String(a.Name).trim();
@@ -505,7 +528,6 @@
     return { ok: true, count, transactions: createdTxs };
   }
 
-  /* ---- Core converter DAG Engine ---- */
   function normalizeText(val) { return val ? String(val).trim().replace(/\s+/g, " ") : ""; }
   function makeCompositeKey(item, unit) { return normalizeText(item) + "___" + normalizeText(unit); }
 
@@ -661,7 +683,9 @@
       return;
     }
 
-    const dQueue = isInCommodity ? findOpenDebtQueue(ctx, inItem, inUnit, meta) : [];
+    const isNewBorrowOrTrustIntoLiquid = meta && meta.sCat === "payable" && meta.rCat === "liquid" && meta.type !== "تسوية";
+    const dQueue = (isInCommodity && !isNewBorrowOrTrustIntoLiquid) ? findOpenDebtQueue(ctx, inItem, inUnit, meta) : [];
+
     if (isInCommodity && dQueue.length > 0) {
       if (isOutDA && outQty > 0) {
         let remPay = inQty, totalSettled = 0;
@@ -930,7 +954,7 @@
     const activeRows = [], activeNormIndices = [], rowMetas = [];
     normalized.forEach((t, normIdx) => {
       if ((t.origin === "ACCRUAL" || t.origin === "ACCRUAL_INCOME") && !t.accrualConfirmed) return;
-      const rCat = getAccountCategory(t.RecAcc);
+      const sCat = getAccountCategory(t.SentAcc), rCat = getAccountCategory(t.RecAcc);
       let inQty = t.RecAmt;
       if (rCat === "expense" && t.SentAmt > 0 && t.SentCur !== "DA" && t.SentAcc) inQty = 0;
       activeRows.push([t.Date || "", t.Desc || "", t.SentAmt, t.SentCur, t.SentAcc, inQty, t.RecCur, t.RecAcc, t.Fee]);
@@ -938,7 +962,9 @@
       rowMetas.push({
         person: t.Person,
         type: t.Type,
-        isIncome: t.Type === "دخل" || getAccountCategory(t.SentAcc) === "income" || t.origin === "ACCRUAL_INCOME",
+        sCat,
+        rCat,
+        isIncome: t.Type === "دخل" || sCat === "income" || t.origin === "ACCRUAL_INCOME",
         manualCostDA: t.ManualCostDA > 0 ? t.ManualCostDA : (impliedRateByCur[t.RecCur] ? t.RecAmt * impliedRateByCur[t.RecCur] : 0)
       });
     });
@@ -1037,6 +1063,7 @@
       const feeCost = pending ? 0 : round2(M || 0);
       const sCat = getAccountCategory(t.SentAcc), rCat = getAccountCategory(t.RecAcc);
 
+      // خصم حساب المرسل الفعلي
       if (t.SentAmt > 0 && t.SentAcc) {
         addBal(t.SentAcc, t.SentCur, -t.SentAmt);
         logAccTx(t.SentAcc, t.SentCur, -t.SentAmt, t, sCat === "payable" ? "التزام علينا" : "خارج", -(K || t.SentAmt));
@@ -1047,10 +1074,13 @@
             if (t.Type !== "تسوية" && rCat !== "payable") pSent.borrowed += t.SentAmt;
             else if (t.SentAcc.includes("أمان") || t.SentAcc.includes("امان")) pSent.trust -= t.SentAmt;
             else pSent.borrowed -= t.SentAmt;
+          } else if (t.Type === "إقراض" && rCat !== "receivable") {
+            pSent.lent += t.SentAmt;
           }
         }
       }
 
+      // إضافة حساب المستلم الفعلي
       if (t.RecAmt > 0 && t.RecAcc) {
         const isPureSettle = status === "تسديد دين" || status === "تسوية دين بسلعة (دين بدين)" || status === "تسوية دين بسلعة مكتملة" || status === "تسوية دين بسلعة مكتملة بأثر رجعي";
         const isExcessSettle = status === "تسوية دين + شراء نقدي للفائض" || status === "تسوية دين بسلعة + رصيد فائض";
@@ -1062,12 +1092,23 @@
           settledSlices.forEach(sl => {
             const sameTarget = normalizeText(sl.item) === recNorm && normalizeText(sl.unit) === recCurNorm;
             if (sl.isDeficit) {
-              if (sameTarget) addToRec += sl.qty;
-              else { addBal(sl.item, sl.unit, sl.qty); logAccTx(sl.item, sl.unit, sl.qty, t, "تغطية عجز وسداد دين", cost); }
+              if (sameTarget) {
+                addToRec += sl.qty;
+              } else {
+                addBal(sl.item, sl.unit, sl.qty);
+                logAccTx(sl.item, sl.unit, sl.qty, t, "تغطية عجز وسداد التزام", cost);
+                if (rCat === "liquid") {
+                  const curLiq = balances[t.RecAcc.trim() + "|" + t.RecCur.trim()] || 0;
+                  if (curLiq < -0.0001) addToRec += Math.min(sl.qty, Math.abs(curLiq));
+                }
+              }
             } else {
               const curRecBal = balances[t.RecAcc.trim() + "|" + t.RecCur.trim()] || 0;
-              if (!sameTarget) { if (rCat !== "payable" || curRecBal < -0.0001) addToRec += sl.qty; }
-              else if (curRecBal < -0.0001) addToRec += Math.min(sl.qty, Math.abs(curRecBal));
+              if (!sameTarget) {
+                if (rCat !== "payable" || curRecBal < -0.0001) addToRec += sl.qty;
+              } else if (curRecBal < -0.0001) {
+                addToRec += Math.min(sl.qty, Math.abs(curRecBal));
+              }
             }
           });
 
@@ -1086,9 +1127,13 @@
         if (pRec) {
           if (rCat === "receivable") pRec.lent += t.RecAmt;
           else if (rCat === "payable") {
-            const isRepay = (t.SentAmt > 0 && Boolean(t.SentAcc)) || t.Type === "تسوية";
+            const isRepay = (t.SentAmt > 0 && Boolean(t.SentAcc) && sCat !== "payable") || t.Type === "تسوية";
             if (isRepay) { if (t.RecAcc.includes("أمان") || t.RecAcc.includes("امان")) pRec.trust -= t.RecAmt; else pRec.borrowed -= t.RecAmt; }
-            else { if (t.RecAcc.includes("أمان") || t.RecAcc.includes("امان")) pRec.trust += t.RecAmt; else pRec.borrowed += t.RecAmt; }
+            else { if (t.RecAcc.includes("أمان") || t.RecAcc.includes("امان")) pRec.trust += t.RecAmt; else pRec.borrowed -= t.RecAmt; }
+          } else if (t.Type === "اقتراض" && sCat !== "payable" && t.RecCur === "DA") {
+            pRec.borrowed += t.RecAmt;
+          } else if (t.Type === "أمانة" && sCat !== "payable" && t.RecCur === "DA") {
+            pRec.trust += t.RecAmt;
           }
         }
       }
@@ -1143,6 +1188,7 @@
       }
     });
 
+    // تكلفة المنتجات والتجارة المتبقية (حصرياً لفئة trade)
     let totalTradeCostDA = 0;
     Object.keys(remainingCostDA).forEach(k => {
       const [accName, unit] = k.split("|");
@@ -1153,7 +1199,18 @@
       if (getAccountCategory(accName) === "trade" && cur === "DA" && balances[k] > 0) totalTradeCostDA += balances[k];
     });
 
-    const categoryTotals = { liquid: {}, trade: { totalCostDA: round2(totalTradeCostDA) }, receivable: {}, payable: {}, expense: {} };
+    // قيمة الممتلكات والأصول الثابتة بالدينار (asset)
+    let totalAssetValueDA = 0;
+    Object.keys(balances).forEach(k => {
+      const [accName, cur] = k.split("|");
+      if (getAccountCategory(accName) === "asset" && balances[k] > 0) {
+        if (cur === "DA") totalAssetValueDA += balances[k];
+        else if (remainingCostDA[k]) totalAssetValueDA += remainingCostDA[k];
+        else if (impliedRateByCur[cur]) totalAssetValueDA += balances[k] * impliedRateByCur[cur];
+      }
+    });
+
+    const categoryTotals = { liquid: {}, asset: { totalValueDA: round2(totalAssetValueDA) }, trade: { totalCostDA: round2(totalTradeCostDA) }, receivable: {}, payable: {}, expense: {} };
     const receivablesList = [], payablesList = [], liquidDeficits = [];
     Object.keys(balances).forEach(k => {
       const val = Math.abs(balances[k]) < 1e-6 ? 0 : balances[k];
@@ -1162,11 +1219,46 @@
       if (cat === "liquid") {
         categoryTotals.liquid[cur] = (categoryTotals.liquid[cur] || 0) + val;
         if (val < -0.001) liquidDeficits.push({ account: accName, currency: cur, deficitAmount: round2(Math.abs(val)), rawBalance: round2(val) });
-      } else if (cat === "trade") categoryTotals.trade[cur] = (categoryTotals.trade[cur] || 0) + val;
-      else if (cat === "receivable") { categoryTotals.receivable[cur] = (categoryTotals.receivable[cur] || 0) + val; receivablesList.push({ account: accName, currency: cur, amount: round2(val) }); }
-      else if (cat === "payable") { const owed = val < 0 ? Math.abs(val) : val; categoryTotals.payable[cur] = (categoryTotals.payable[cur] || 0) + owed; payablesList.push({ account: accName, currency: cur, rawBalance: round2(val), owedAmount: round2(owed) }); }
-      else if (cat === "expense") categoryTotals.expense[cur] = (categoryTotals.expense[cur] || 0) + val;
+      } else if (cat === "asset") {
+        categoryTotals.asset[cur] = (categoryTotals.asset[cur] || 0) + val;
+      } else if (cat === "trade") {
+        categoryTotals.trade[cur] = (categoryTotals.trade[cur] || 0) + val;
+      } else if (cat === "receivable") {
+        categoryTotals.receivable[cur] = (categoryTotals.receivable[cur] || 0) + val;
+        receivablesList.push({ account: accName, currency: cur, amount: round2(val) });
+      } else if (cat === "payable") {
+        const owed = val < 0 ? Math.abs(val) : val;
+        categoryTotals.payable[cur] = (categoryTotals.payable[cur] || 0) + owed;
+        payablesList.push({ account: accName, currency: cur, rawBalance: round2(val), owedAmount: round2(owed) });
+      } else if (cat === "expense") {
+        categoryTotals.expense[cur] = (categoryTotals.expense[cur] || 0) + val;
+      }
     });
+
+    // حساب صافي الثروة الحقيقية المقومة بالدينار:
+    // (السيولة + الممتلكات والأصول + البضاعة والتجارة + ديون لنا - ديون علينا)
+    let totalLiquidDA = 0;
+    Object.keys(categoryTotals.liquid).forEach(c => {
+      const v = categoryTotals.liquid[c];
+      if (c === "DA") totalLiquidDA += v;
+      else if (impliedRateByCur[c]) totalLiquidDA += v * impliedRateByCur[c];
+    });
+
+    let totalRecDA = 0;
+    Object.keys(categoryTotals.receivable).forEach(c => {
+      const v = categoryTotals.receivable[c];
+      if (c === "DA") totalRecDA += v;
+      else if (impliedRateByCur[c]) totalRecDA += v * impliedRateByCur[c];
+    });
+
+    let totalPayDA = 0;
+    Object.keys(categoryTotals.payable).forEach(c => {
+      const v = categoryTotals.payable[c];
+      if (c === "DA") totalPayDA += v;
+      else if (impliedRateByCur[c]) totalPayDA += v * impliedRateByCur[c];
+    });
+
+    const netWorthDA = round2(totalLiquidDA + totalAssetValueDA + totalTradeCostDA + totalRecDA - totalPayDA);
 
     const fxAndTradeLog = enrichedTx
       .filter(e => e.valuationStatus !== "ACCRUAL_UNCONFIRMED" && e.valuationStatus !== "ACCRUAL_INCOME_UNCONFIRMED" && (e.fxGainDA !== null || e.pendingReval || (e.SentCur && e.RecCur && e.SentCur !== e.RecCur) || getAccountCategory(e.RecAcc) === "trade" || getAccountCategory(e.SentAcc) === "trade"))
@@ -1201,7 +1293,8 @@
       balances, remainingCostDA, accountTxHistory, peopleMap, fxAndTradeLog, impliedRateByCur,
       liquidDeficits,
       totalFxGainDA: round2(totalFxGainDA), totalTradeProfitDA: round2(totalTradeProfitDA),
-      totalTradeCostDA: round2(totalTradeCostDA), totalFeesDA: round2(totalFeesDA),
+      totalTradeCostDA: round2(totalTradeCostDA), totalAssetValueDA: round2(totalAssetValueDA),
+      netWorthDA, totalFeesDA: round2(totalFeesDA),
       totalConfirmedExpensesDA: round2(totalConfirmedExpensesDA),
       totalUnconfirmedAccrualsDA: round2(totalUnconfirmedAccrualsDA),
       totalConfirmedIncomeDA: round2(totalConfirmedIncomeDA),

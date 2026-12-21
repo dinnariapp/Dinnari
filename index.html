@@ -102,14 +102,6 @@
       </button>
       <button onclick="openModal()" class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold shadow-md shadow-indigo-200 flex items-center justify-center gap-2 transition active:scale-95">
         <i data-lucide="plus-circle" class="w-5 h-5"></i><span>معاملة جديدة</span>
-          <div class="pt-2 text-center text-[11px] text-slate-400 flex items-center justify-center gap-2">
-    <a href="home.html" target="_blank" class="hover:text-indigo-600 underline">حول</a>
-    <span>•</span>
-    <a href="privacy.html" target="_blank" class="hover:text-indigo-600 underline">الخصوصية</a>
-    <span>•</span>
-    <a href="terms.html" target="_blank" class="hover:text-indigo-600 underline">الشروط</a>
-  </div>
-
       </button>
     </div>
   </aside>
@@ -150,6 +142,7 @@
       <button onclick="switchTab('audit')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">الجرد السريع</button>
       <button onclick="switchTab('subscriptions')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap">الاشتراكات والدخل</button>
       <button onclick="switchTab('reminders')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">التذكيرات</button>
+      <button onclick="switchTab('accounts')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">الحسابات</button>
       <button onclick="switchTab('settings')" class="px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap">الإعدادات والسحابة</button>
     </div>
 
@@ -168,6 +161,8 @@
 
       <!-- TAB 1: DASHBOARD -->
       <section id="tab-dashboard" class="fade-in space-y-6">
+        <!-- حاوية الإعلان التسويقي في الرئيسية -->
+        <div id="dash-referral-host" class="hidden"></div>
         <div id="dash-deficit-alert" class="hidden space-y-2.5"></div>
 
         <div id="dash-audit-alert" class="hidden bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -194,13 +189,23 @@
           <button onclick="switchTab('subscriptions')" class="px-4 py-2 bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold rounded-xl shrink-0 transition">المراجعة والتأكيد ←</button>
         </div>
 
+        <!-- بطاقات السيولة الديناميكية -->
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <button type="button" onclick="openLiquidityBreakdown('DA')" class="text-right bg-white rounded-2xl p-5 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-emerald-700 mb-2">السيولة (DA)</div><div id="dash-liq-da" class="text-2xl font-black tabular-nums">0.00 DA</div></button>
           <button type="button" onclick="openLiquidityBreakdown('EUR')" class="text-right bg-white rounded-2xl p-5 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-indigo-700 mb-2">السيولة (EUR)</div><div id="dash-liq-eur" class="text-2xl font-black tabular-nums">0.00 EUR</div></button>
           <button type="button" onclick="openLiquidityBreakdown('USD')" class="text-right bg-white rounded-2xl p-5 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-sky-700 mb-2">السيولة (USD)</div><div id="dash-liq-usd" class="text-2xl font-black tabular-nums">0.00 USD</div></button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <!-- بطاقات المؤشرات العامة (تشمل الممتلكات وصافي الثروة الحقيقية) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3.5">
+          <button type="button" onclick="switchTab('accounts')" class="text-right bg-white rounded-2xl p-4 border border-purple-200 shadow-sm hover:border-purple-400 transition">
+            <div class="text-xs font-bold text-purple-700">الممتلكات والأصول</div>
+            <div id="dash-assets-total" class="text-base font-black text-slate-900 mt-1 tabular-nums">0.00 <span class="text-xs font-bold">دج</span></div>
+          </button>
+          <button type="button" onclick="switchTab('performance')" class="text-right bg-white rounded-2xl p-4 border border-emerald-300 shadow-sm hover:border-emerald-500 transition">
+            <div class="text-xs font-bold text-emerald-800">صافي الثروة الحقيقية</div>
+            <div id="dash-net-worth" class="text-base font-black text-emerald-700 mt-1 tabular-nums">0.00 <span class="text-xs font-bold">دج</span></div>
+          </button>
           <button type="button" onclick="MaliUI.focusDebtsSection('receivable')" class="text-right bg-white rounded-2xl p-4 border border-sky-200 shadow-sm hover:border-sky-400 transition">
             <div class="text-xs font-bold text-sky-700">ديون لنا (مستحقات)</div>
             <div id="dash-rec-summary" class="text-base font-black text-slate-900 mt-1 tabular-nums">0.00 DA</div>
@@ -210,11 +215,11 @@
             <div id="dash-pay-summary" class="text-base font-black text-rose-700 mt-1 tabular-nums">0.00 DA</div>
           </button>
           <button type="button" onclick="switchTab('performance')" class="text-right bg-white rounded-2xl p-4 border border-amber-200 shadow-sm hover:border-amber-400 transition">
-            <div class="text-xs font-bold text-amber-800">المصاريف الشهرية المدفوعة</div>
+            <div class="text-xs font-bold text-amber-800">المصاريف الشهرية</div>
             <div id="dash-month-exp" class="text-base font-black text-slate-900 mt-1 tabular-nums">0.00 <span class="text-xs font-bold">دج</span></div>
           </button>
           <button type="button" onclick="switchTab('subscriptions')" class="text-right bg-white rounded-2xl p-4 border border-slate-200 shadow-sm hover:border-indigo-300 transition">
-            <div class="text-xs font-bold text-slate-600">التزام مجدول بانتظار الدفع</div>
+            <div class="text-xs font-bold text-slate-600">التزامات بانتظار الدفع</div>
             <div id="dash-month-accrual" class="text-base font-black text-amber-700 mt-1 tabular-nums">0.00 <span class="text-xs font-bold">دج</span></div>
           </button>
         </div>
@@ -247,6 +252,18 @@
 
       <!-- TAB 2: TRANSACTIONS -->
       <section id="tab-transactions" class="hidden fade-in space-y-4">
+        <!-- شريط فلترة معاملات الشخص المختار -->
+        <div id="tx-person-filter-banner" class="hidden p-3.5 bg-indigo-50 border border-indigo-200 rounded-2xl flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
+            <span id="tx-person-banner-name" class="font-extrabold text-xs sm:text-sm text-indigo-950"></span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="MaliUI.addTxForFilteredPerson()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition">+ إضافة معاملة لهذا الشخص</button>
+            <button type="button" onclick="MaliUI.clearPersonTxFilter()" class="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold rounded-xl transition">إظهار الكل</button>
+          </div>
+        </div>
+
         <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div class="sm:col-span-2 relative">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
@@ -291,12 +308,19 @@
 
       <!-- TAB 3: PEOPLE & DEBTS -->
       <section id="tab-people" class="hidden fade-in space-y-5">
-        <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2">
-          <div class="text-xs font-extrabold text-slate-700">تصفية سريعة للديون:</div>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" id="debt-filter-btn-all" onclick="MaliUI.setDebtFilter('all', true)" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 text-white shadow-sm transition">الكل</button>
-            <button type="button" id="debt-filter-btn-receivable" onclick="MaliUI.setDebtFilter('receivable', true)" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition">ديون لنا (مستحقات)</button>
-            <button type="button" id="debt-filter-btn-payable" onclick="MaliUI.setDebtFilter('payable', true)" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition">ديون علينا (التزامات)</button>
+        <!-- أزرار الاختصارات وزر إخفاء/إظهار الحسابات المصفّرة -->
+        <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-extrabold text-slate-700">تصفية:</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" id="debt-filter-btn-all" onclick="MaliUI.setDebtFilter('all', true)" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-600 text-white shadow-sm transition">الكل</button>
+              <button type="button" id="debt-filter-btn-receivable" onclick="MaliUI.setDebtFilter('receivable', true)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition">ديون لنا (مستحقات)</button>
+              <button type="button" id="debt-filter-btn-payable" onclick="MaliUI.setDebtFilter('payable', true)" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition">ديون علينا (التزامات)</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="debt-toggle-zero-btn" onclick="MaliUI.toggleZeroedDebts()" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition">إخفاء الحسابات المصفّرة</button>
+            <span id="debt-zero-counter" class="text-[11px] text-slate-400 hidden sm:inline"></span>
           </div>
         </div>
 
@@ -435,13 +459,14 @@
             <button type="button" onclick="openCategoriesHelpModal()" class="px-3 py-2 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-xs font-extrabold transition">؟ ما الفرق بين التصنيفات؟</button>
           </div>
           <form onsubmit="addAccount(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <input type="text" id="acc-name" required placeholder="اسم الحساب (مثلاً: صندوق المحل، بينانس، دين المورد علي)" class="sm:col-span-5 px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl">
+            <input type="text" id="acc-name" required placeholder="اسم الحساب (مثلاً: صندوق المحل، سيارة العمل، بينانس، دين المورد علي)" class="sm:col-span-5 px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl">
             <select id="acc-cat" required class="sm:col-span-4 px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl font-bold">
               <option value="liquid">سيولة ونقدية (كاش، بنك، CCP، محافظ)</option>
+              <option value="asset">ممتلكات وأصول (سكن، سيارة، أرض، ذهب، معدات)</option>
               <option value="trade">بضاعة وتجارة (مخزون سلع، عملات للتجارة)</option>
               <option value="receivable">ديون لنا / مستحقات (أموال لك عند الغير)</option>
               <option value="payable">ديون علينا / التزامات (قروض ومستحقات للموردين)</option>
-              <option value="expense">مصاريف واستهلاك (إيجار، فواتير، نقل)</option>
+              <option value="expense">مصاريف وخسائر (إيجار، فواتير، نقل، تلف)</option>
             </select>
             <div class="sm:col-span-3 flex gap-2"><select id="acc-cur" class="w-24 px-2 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"></select><button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm transition">إضافة</button></div>
           </form>
@@ -463,27 +488,45 @@
       <!-- TAB 9: SETTINGS, CURRENCIES & CLOUD -->
       <section id="tab-settings" class="hidden fade-in space-y-6">
         <div id="settings-install-card" class="bg-gradient-to-l from-indigo-50 to-white rounded-2xl p-5 border border-indigo-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div><h3 class="text-base font-extrabold text-indigo-950">📲 تثبيت التطبيق على الهاتف</h3><p id="settings-install-desc" class="text-xs text-slate-600 mt-0.5">ثبّت التطبيق على الشاشة الرئيسية ليعمل بسرعة وبدون إنترنت.</p></div>
+
+          <div><h3 class="text-base font-extrabold text-indigo-950">📲 تثبيت التطبيق على الهاتف</h3><p id="settings-install-desc" class="text-xs text-slate-600">ثبّت التطبيق على الشاشة الرئيسية ليعمل بسرعة وبدون إنترنت.</p></div>
           <button id="settings-install-btn" onclick="triggerPwaInstall()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl shadow-sm shrink-0 transition">📲 تثبيت التطبيق على الهاتف</button>
         </div>
+      <button id="settings-install-btn" onclick="triggerPwaInstall()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl shadow-sm shrink-0 transition">📲 تثبيت التطبيق على الهاتف</button>
+        </div>
 
+        <!-- إدارة العملات والعملة الافتراضية -->
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div><h3 class="text-base font-extrabold text-slate-900">💱 إدارة العملات والعملة الافتراضية</h3><p class="text-xs text-slate-500 mt-0.5">حدد العملة الافتراضية عند إضافة أي معاملة أو حساب، واحذف العملات غير المستخدمة.</p></div>
-            <div class="flex items-center gap-2"><label class="text-xs font-bold text-slate-700">العملة الافتراضية:</label><select id="default-currency-select" onchange="MaliUI.chooseDefaultCurrency(this.value)" class="px-3 py-1.5 text-xs font-extrabold bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl"></select></div>
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900">💱 إدارة العملات والعملة الافتراضية</h3>
+              <p class="text-xs text-slate-500 mt-0.5">حدد العملة الافتراضية عند إضافة أي معاملة أو حساب، واحذف العملات غير المستخدمة.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="text-xs font-bold text-slate-700">العملة الافتراضية:</label>
+              <select id="default-currency-select" onchange="MaliUI.chooseDefaultCurrency(this.value)" class="px-3 py-1.5 text-xs font-extrabold bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl"></select>
+            </div>
           </div>
+
           <form onsubmit="MaliUI.addCurrencyFromSettings(event)" class="flex gap-2">
             <input type="text" id="new-cur-input" required placeholder="أضف عملة جديدة (مثل: GBP، SAR، TRY...)" class="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
             <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl">إضافة عملة</button>
           </form>
+
           <div id="currencies-list-host" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
         </div>
+
+        <!-- حاوية الإعلان التسويقي في صفحة الإعدادات -->
+        <div id="settings-referral-host" class="hidden"></div>
 
         <div id="cloud-host-settings" class="space-y-4"></div>
 
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div><h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="shield-check" class="w-5 h-5 text-indigo-600"></i>الجهاز، البريد التلقائي، والنسخ الاحتياطي</h3><p class="text-xs text-slate-500 mt-0.5">معلومات الجهاز والربط مع Google Apps Script والنسخ الاحتياطي.</p></div>
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="shield-check" class="w-5 h-5 text-indigo-600"></i>الجهاز، البريد التلقائي، والنسخ الاحتياطي</h3>
+              <p class="text-xs text-slate-500 mt-0.5">معلومات الجهاز والربط مع Google Apps Script والنسخ الاحتياطي.</p>
+            </div>
             <div class="text-left text-xs bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
               <div><strong>الإيميل المربوط:</strong> <span id="detail-bound-email" class="text-indigo-700 font-bold">—</span></div>
               <div><strong>معرف الجهاز:</strong> <span id="detail-device-id" class="font-mono text-slate-600">—</span></div>
@@ -515,7 +558,6 @@
             <button onclick="exportCSV()" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">تصدير جدول Excel (CSV)</button>
             <button onclick="exportJSON()" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">نسخة احتياطية JSON</button>
             <a href="privacy.html" target="_blank" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">سياسة الخصوصية</a>
-            <a href="terms.html" target="_blank" class="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl">شروط الاستخدام</a>
             <button onclick="clearLocalData()" class="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-xl mr-auto">إعادة تحميل البيانات</button>
           </div>
         </div>
@@ -663,11 +705,11 @@
     </div>
   </div>
 
-  <!-- CATEGORIES GUIDE MODAL -->
-  <div id="categories-help-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white w-full max-w-xl rounded-2xl shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto fade-in">
+  <!-- CATEGORIES GUIDE MODAL (z-index 9999 لظهورها أمام كل النوافذ) -->
+  <div id="categories-help-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" style="z-index: 9999;">
+    <div class="bg-white w-full max-w-xl rounded-2xl shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto fade-in border border-slate-100">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="text-base font-extrabold text-slate-900">دليل التصنيفات الخمسة بأمثلة بسيطة</h3>
+        <h3 class="text-base font-extrabold text-slate-900">دليل التصنيفات المحاسبية الشاملة</h3>
         <button onclick="closeCategoriesHelpModal()" class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <div id="categories-help-body" class="space-y-3"></div>
@@ -689,10 +731,11 @@
           <div class="flex items-center justify-between mb-1"><label class="text-xs font-bold text-slate-700">التصنيف</label><button type="button" onclick="openCategoriesHelpModal()" class="text-[11px] font-extrabold text-sky-700 underline">؟ شرح التصنيفات</button></div>
           <select id="edit-acc-cat" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl font-bold">
             <option value="liquid">سيولة ونقدية (كاش، بنك، محافظ)</option>
+            <option value="asset">ممتلكات وأصول (سكن، سيارة، أرض، ذهب، معدات)</option>
             <option value="trade">بضاعة وتجارة (مخزون وسلع)</option>
             <option value="receivable">ديون لنا / مستحقات</option>
             <option value="payable">ديون علينا / التزامات</option>
-            <option value="expense">مصاريف واستهلاك</option>
+            <option value="expense">مصاريف وخسائر</option>
           </select>
         </div>
         <div><label class="block text-xs font-bold text-slate-700 mb-1">العملة الافتراضية</label><select id="edit-acc-cur" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"></select></div>
@@ -766,6 +809,7 @@
       { Name: "محفظة اليورو", Category: "liquid", DefaultCur: "EUR" },
       { Name: "محفظة الدولار", Category: "liquid", DefaultCur: "USD" },
       { Name: "المنتجات / التجارة", Category: "trade", DefaultCur: "USD" },
+      { Name: "الممتلكات والأصول", Category: "asset", DefaultCur: "DA" },
       { Name: "إقراض", Category: "receivable", DefaultCur: "DA" },
       { Name: "اقتراض", Category: "payable", DefaultCur: "DA" },
       { Name: "أمانات", Category: "payable", DefaultCur: "DA" },
@@ -873,7 +917,6 @@
       if (window.MaliEngine && typeof window.MaliEngine.ensureAccountsMigrated === "function") window.MaliEngine.ensureAccountsMigrated();
       persistLocal(); updateDeviceAndEmailUI(); renderAll();
 
-      // استعادة التبويب الذي كان فيه المستخدم قبل التحديث
       switchTab(resolveInitialTab());
       window.addEventListener("hashchange", () => {
         const h = (window.location.hash || "").replace(/^#/, "").trim();
@@ -935,11 +978,11 @@
       return {
         balances: {}, remainingCostDA: {}, accountTxHistory: {}, peopleMap: {}, fxAndTradeLog: [],
         impliedRateByCur: { EUR: null, USD: null }, liquidDeficits: [],
-        totalFxGainDA: 0, totalTradeProfitDA: 0, totalTradeCostDA: 0, totalFeesDA: 0,
+        totalFxGainDA: 0, totalTradeProfitDA: 0, totalTradeCostDA: 0, totalAssetValueDA: 0, netWorthDA: 0, totalFeesDA: 0,
         totalConfirmedExpensesDA: 0, totalUnconfirmedAccrualsDA: 0, totalConfirmedIncomeDA: 0, totalUnconfirmedIncomeAccrualsDA: 0,
         monthlyExpenses: { currentMonthKey: "", currentConfirmedDA: 0, currentAccruedUnconfirmedDA: 0, byMonth: {} },
         performanceReport: { currentMonthKey: "", currentIncomeDA: 0, currentExpenseDA: 0, currentSavingsDA: 0, currentSavingsRatePct: 0, previousMonthsAvgExpenseDA: 0, isOverspending: false, overspendPct: 0, topExpenses: [], monthlySeries: [] },
-        categoryTotals: { liquid: {}, trade: {}, receivable: {}, payable: {}, expense: {} },
+        categoryTotals: { liquid: {}, asset: {}, trade: {}, receivable: {}, payable: {}, expense: {} },
         debtSummary: { receivables: [], payables: [], totalReceivableByCur: {}, totalPayableByCur: {} },
         enrichedTx: transactions || []
       };
@@ -1225,6 +1268,15 @@
           ]
         };
       }
+      if (tx.SentCur !== tx.RecCur && tx.SentAmt > 0 && tx.Type === "تحويل") {
+        return {
+          question: `تحويل بين عملتين (${tx.SentCur} → ${tx.RecCur}). هل هو شراء عملة لتجارة أم تحويل عادي؟`,
+          options: [
+            { label: "شراء عملة للتجارة", type: "شراء عملة-تجارة" },
+            { label: "تحويل عادي بين حساباتي", type: "تحويل" }
+          ]
+        };
+      }
       return null;
     }
 
@@ -1361,7 +1413,7 @@
       const Name = document.getElementById("acc-name").value.trim(), Category = document.getElementById("acc-cat").value, DefaultCur = document.getElementById("acc-cur").value;
       if (!Name) return;
       if (state.accounts.some(a => String(a.Name).trim() === Name)) { showToast("هذا الحساب موجود بالفعل"); return; }
-      if (!["liquid", "trade", "receivable", "payable", "expense"].includes(Category)) { showToast("اختر تصنيفاً صحيحاً"); return; }
+      if (!["liquid", "asset", "trade", "receivable", "payable", "expense"].includes(Category)) { showToast("اختر تصنيفاً صحيحاً"); return; }
       state.accounts.push({ Name, Category, DefaultCur });
       e.target.reset(); persistLocal(); renderAll(); postToSheet({ action: "SYNC_ACCOUNTS" });
       showToast(`تمت إضافة حساب «${Name}»`);

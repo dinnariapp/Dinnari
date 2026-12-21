@@ -1,5 +1,5 @@
 /* ============================================================================
- * Dinari — الواجهة العصرية، الجرد الديناميكي الذكي، تصفية الديون، حفظ المسودات (ui.js)
+ * Dinari — الواجهة العصرية، دعم الأصول وصافي الثروة، والجرد الذكي (ui.js)
  * ============================================================================ */
 (function (global) {
   "use strict";
@@ -22,6 +22,10 @@
   let deferredInstallPrompt = null;
   let auditRenderList = [];
   let debtFilterMode = "all";
+  let hideZeroedDebts = true;
+  let activePersonTxFilter = "";
+
+  const round2Audit = n => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 
   function persistAuditDrafts() {
     try { localStorage.setItem(AUDIT_DRAFTS_KEY, JSON.stringify(auditDrafts)); } catch (e) {}
@@ -64,7 +68,7 @@
 
   function currencies() {
     return (global.MaliEngine && typeof global.MaliEngine.getAllCurrencies === "function")
-      ? global.MaliEngine.getAllCurrencies() : ["DA", "USDT", "EUR", "USD"];
+      ? global.MaliEngine.getAllCurrencies() : ["DA", "EUR", "USD"];
   }
 
   function populateCurrencySelect(selectEl, allowNew, fallbackToDefault) {
@@ -99,7 +103,6 @@
     if ($("default-currency-select")) $("default-currency-select").value = defaultCur();
   }
 
-  /* ---- إدارة العملات في الإعدادات ---- */
   function renderCurrenciesManager() {
     const sel = $("default-currency-select"), host = $("currencies-list-host");
     if (sel) { populateCurrencySelect(sel, false, true); sel.value = defaultCur(); }
@@ -142,10 +145,9 @@
     const res = global.MaliEngine.deleteCurrency(cur);
     if (!res.ok) { if (typeof showToast === "function") showToast(res.error); return; }
     renderCurrenciesManager();
-    if (typeof showToast === "function") showToast(`تم حذف العملة ${cur}`);
+    if (typeof showToast === "function") showToast(`تم حذف العملة ${cur} نهائياً`);
   }
 
-  /* ---- تثبيت التطبيق على الهاتف (PWA) ---- */
   function isStandaloneMode() {
     return window.matchMedia("(display-mode: standalone)").matches || Boolean(window.navigator.standalone);
   }
@@ -207,6 +209,7 @@
   function relocateCloudCardToSettings() {
     const card = $("cloud-card"), settingsHost = $("cloud-host-settings");
     if (card && settingsHost && card.parentElement !== settingsHost) settingsHost.prepend(card);
+    if (typeof global.renderReferralBanners === "function") global.renderReferralBanners();
   }
   const origUpdateDevUI = global.updateDeviceAndEmailUI;
   global.updateDeviceAndEmailUI = function () {
@@ -215,7 +218,6 @@
     return r;
   };
 
-  /* ---- نموذج المعاملة الذكي وكاشف التناقضات ---- */
   function inferTxType() {
     const s = $("tx-sent-acc") ? $("tx-sent-acc").value : "";
     const r = $("tx-rec-acc") ? $("tx-rec-acc").value : "";
@@ -336,7 +338,6 @@
     }
   }
 
-  /* ---- تصحيح عجز السيولة ---- */
   function openFixDeficitAsDebt(accName, cur, amount) {
     if (typeof closeLiquidityModal === "function") closeLiquidityModal();
     if (typeof openModal === "function") openModal();
@@ -366,7 +367,6 @@
     }, 30);
   }
 
-  /* ---- اختصارات الديون وتصفيتها بدقة ---- */
   function setDebtFilter(mode, shouldScroll = false) {
     debtFilterMode = (mode === "receivable" || mode === "payable") ? mode : "all";
     const engine = getCurrentEngine();
@@ -383,12 +383,52 @@
     }
   }
 
+  function toggleZeroedDebts() {
+    hideZeroedDebts = !hideZeroedDebts;
+    const engine = getCurrentEngine();
+    if (typeof global.renderPeople === "function") global.renderPeople(engine.peopleMap || {});
+  }
+
   function focusDebtsSection(mode) {
     if (typeof global.switchTab === "function") global.switchTab("people");
     setDebtFilter(mode, true);
   }
 
-  /* ---- مشاركة واتساب ---- */
+  function openPersonTransactions(personName) {
+    const clean = String(personName || "").trim();
+    if (!clean) return;
+    activePersonTxFilter = clean;
+    if ($("tx-search")) $("tx-search").value = clean;
+    if ($("tx-filter-type")) $("tx-filter-type").value = "";
+    if (typeof global.switchTab === "function") global.switchTab("transactions");
+    if (typeof global.renderAll === "function") global.renderAll();
+  }
+
+  function clearPersonTxFilter() {
+    activePersonTxFilter = "";
+    if ($("tx-search")) $("tx-search").value = "";
+    if (typeof global.renderAll === "function") global.renderAll();
+  }
+
+  function addTxForFilteredPerson() {
+    const targetPerson = activePersonTxFilter || ($("tx-search") ? $("tx-search").value.trim() : "");
+    if (typeof global.openModal === "function") global.openModal();
+    setTimeout(() => {
+      if (targetPerson && $("tx-person")) {
+        $("tx-person").value = targetPerson;
+        if ($("tx-type") && !NEEDS_PERSON.includes($("tx-type").value)) {
+          $("tx-type").value = "إقراض";
+          const recAcc = (state.accounts || []).find(a => getCat(a.Name) === "receivable");
+          if (recAcc && $("tx-rec-acc")) $("tx-rec-acc").value = recAcc.Name;
+        }
+        manualTypeMode = true;
+        updateAutoTypeBadge();
+        layoutTxForm();
+        checkTxConflict();
+      }
+    }, 40);
+  }
+
   function phoneOf(name) {
     const c = (state.peopleContacts || []).find(x => String(x.Name || "").trim() === String(name || "").trim());
     let p = String((c && c.Phone) || "").replace(/[^\d+]/g, "");
@@ -418,7 +458,6 @@
     if (typeof showToast === "function") showToast("تم نسخ كشف الحساب وفتح واتساب");
   }
 
-  /* ---- دليل التصنيفات وتعديل الحساب ---- */
   function openCategoriesHelpModal() {
     const modal = $("categories-help-modal"), body = $("categories-help-body");
     if (!modal || !body) return;
@@ -445,7 +484,7 @@
     $("edit-acc-old-name").value = clean;
     $("edit-acc-name").value = acc.Name || clean;
     const catVal = getCat(acc.Name || clean);
-    $("edit-acc-cat").value = ["liquid", "trade", "receivable", "payable", "expense"].includes(catVal) ? catVal : "liquid";
+    $("edit-acc-cat").value = ["liquid", "asset", "trade", "receivable", "payable", "expense"].includes(catVal) ? catVal : "liquid";
     if ($("edit-acc-cur")) $("edit-acc-cur").value = acc.DefaultCur || defaultCur();
     $("edit-account-modal").classList.remove("hidden");
     if (global.lucide) lucide.createIcons();
@@ -463,12 +502,6 @@
     if (typeof showToast === "function") showToast("تم تحديث الحساب وإعادة الحساب");
   }
 
-  /* ============================================================================
-   * الجرد السريع وتسوية الفروقات:
-   * - إضافة تلقائية لسطر جديد عند وجود باقٍ غير موزع
-   * - حذف تلقائي للسطور الفارغة الزائدة عند تغطية كامل الفرق (remaining <= 0)
-   * - ربط مباشر بمرجع الكائن rowObj بحيث لا تتعطل الفهارس ولا تغلق لوحة المفاتيح
-   * ============================================================================ */
   function getExpenseOptionsHtml(selectedVal) {
     const expenseAccs = (state.accounts || []).filter(a => getCat(a.Name) === "expense");
     const list = expenseAccs.length ? expenseAccs : [{ Name: "مصاريف" }];
@@ -524,7 +557,7 @@
     return row;
   }
 
-  function reconcileAuditLinesDom(idx, activeRowObj) {
+  function reconcileAuditLinesDom(idx) {
     const it = auditRenderList[idx];
     const linesHost = $(`audit-lines-${idx}`);
     if (!it || !linesHost) return;
@@ -534,39 +567,43 @@
 
     const actualNum = Number(draft.actual);
     if (isNaN(actualNum)) return;
-    const diff = Math.round((actualNum - it.bookBalance) * 100) / 100;
+    const diff = round2Audit(actualNum - it.bookBalance);
     const absDiff = Math.abs(diff);
 
-    // 1) إزالة أي صفوف فارغة زائدة عندما يغطي مجموع البنود كامل الفرق (أو عند تعدد الصفوف الفارغة)
-    const linesSum = draft.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
-    const remaining = Math.round((absDiff - linesSum) * 100) / 100;
-    const isCovered = remaining <= 0.005;
+    const linesSum = round2Audit(draft.lines.reduce((s, l) => {
+      const a = Number(l.amount);
+      return s + (a > 0 ? a : 0);
+    }, 0));
+    const remaining = round2Audit(absDiff - linesSum);
 
-    for (let i = draft.lines.length - 1; i >= 0; i--) {
-      if (draft.lines.length <= 1) break;
-      const ln = draft.lines[i];
-      if (ln === activeRowObj) continue;
-      const isEmpty = (Number(ln.amount) || 0) <= 0 && !String(ln.desc || "").trim();
-      if (!isEmpty) continue;
-
-      if (isCovered) {
-        // المتبقي <= 0 -> حذف أي سطر فارغ زائد تلقائياً
-        if (ln._el && ln._el.parentNode) ln._el.parentNode.removeChild(ln._el);
-        draft.lines.splice(i, 1);
-      } else {
-        // إذا كان هناك أكثر من سطر فارغ أثناء التوزيع، احتفظ بواحد فقط
-        const emptyCount = draft.lines.filter(x => (Number(x.amount) || 0) <= 0 && !String(x.desc || "").trim()).length;
-        if (emptyCount > 1) {
-          if (ln._el && ln._el.parentNode) ln._el.parentNode.removeChild(ln._el);
-          draft.lines.splice(i, 1);
+    if (remaining <= 0.005) {
+      const hasPositive = draft.lines.some(l => Number(l.amount) > 0);
+      for (let i = draft.lines.length - 1; i >= 0; i--) {
+        const ln = draft.lines[i];
+        if ((Number(ln.amount) || 0) <= 0) {
+          if (hasPositive || draft.lines.length > 1) {
+            if (ln._el && ln._el.parentNode) ln._el.parentNode.removeChild(ln._el);
+            draft.lines.splice(i, 1);
+          }
         }
       }
-    }
-
-    // 2) إضافة سطر جديد تلقائياً إذا بقي مبلغ غير موزع ولم يكن هناك سطر فارغ بعد
-    if (remaining > 0.005 && draft.lines.length < 25) {
-      const hasOpenEmptyLine = draft.lines.some(l => (Number(l.amount) || 0) <= 0);
-      if (!hasOpenEmptyLine) {
+    } else {
+      let emptySeen = 0;
+      for (let i = 0; i < draft.lines.length; i++) {
+        if ((Number(draft.lines[i].amount) || 0) <= 0) emptySeen++;
+      }
+      if (emptySeen > 1) {
+        for (let i = draft.lines.length - 1; i >= 0 && emptySeen > 1; i--) {
+          const ln = draft.lines[i];
+          if ((Number(ln.amount) || 0) <= 0) {
+            if (ln._el && ln._el.parentNode) ln._el.parentNode.removeChild(ln._el);
+            draft.lines.splice(i, 1);
+            emptySeen--;
+          }
+        }
+      }
+      const hasOpenEmpty = draft.lines.some(l => (Number(l.amount) || 0) <= 0);
+      if (!hasOpenEmpty && draft.lines.length < 25) {
         const newLn = { desc: "", amount: "", targetAccount: "مصاريف" };
         draft.lines.push(newLn);
         linesHost.appendChild(createAuditLineElement(idx, newLn, diff < 0));
@@ -583,7 +620,7 @@
     const draft = auditDrafts[k] || { actual: "", itemized: false, lines: [] };
     const hasInput = draft.actual !== "" && !isNaN(Number(draft.actual));
     const actualNum = hasInput ? Number(draft.actual) : it.bookBalance;
-    const diff = Math.round((actualNum - it.bookBalance) * 100) / 100;
+    const diff = round2Audit(actualNum - it.bookBalance);
     const absDiff = Math.abs(diff);
 
     const statusEl = $(`audit-status-${idx}`);
@@ -617,12 +654,12 @@
       const showDrawer = Boolean(hasInput && absDiff > 0.001 && draft.itemized);
       drawerEl.classList.toggle("hidden", !showDrawer);
       if (showDrawer) {
-        const linesSum = (draft.lines || []).reduce((s, l) => s + (Number(l.amount) || 0), 0);
-        const rem = Math.round((absDiff - linesSum) * 100) / 100;
+        const linesSum = round2Audit((draft.lines || []).reduce((s, l) => s + ((Number(l.amount) > 0) ? Number(l.amount) : 0), 0));
+        const rem = round2Audit(absDiff - linesSum);
         const totSpan = $(`audit-tot-diff-${idx}`), remSpan = $(`audit-rem-${idx}`);
         if (totSpan) totSpan.textContent = `توزيع الفرق (${fmt(absDiff)} ${it.currency})`;
         if (remSpan) {
-          if (Math.abs(rem) < 0.01) {
+          if (Math.abs(rem) <= 0.005) {
             remSpan.className = "font-extrabold text-emerald-700";
             remSpan.textContent = "المتبقي للتوزيع: 0.00 (مكتمل 100% ✓)";
           } else if (rem < 0) {
@@ -642,7 +679,7 @@
     if (!it || !linesHost) return;
     const k = it.account + "|" + it.currency, draft = auditDrafts[k] || { actual: "", itemized: false, lines: [] };
     const actualNum = draft.actual !== "" && !isNaN(Number(draft.actual)) ? Number(draft.actual) : it.bookBalance;
-    const diff = Math.round((actualNum - it.bookBalance) * 100) / 100;
+    const diff = round2Audit(actualNum - it.bookBalance);
     linesHost.innerHTML = "";
     (draft.lines || []).forEach(rowObj => linesHost.appendChild(createAuditLineElement(idx, rowObj, diff < 0)));
   }
@@ -699,7 +736,7 @@
       const it = auditRenderList[idx], draft = auditDrafts[it.account + "|" + it.currency];
       if (draft && draft.itemized) {
         renderAuditLinesList(idx);
-        reconcileAuditLinesDom(idx, null);
+        reconcileAuditLinesDom(idx);
         updateAuditCardIndicatorsOnly(idx);
       }
     });
@@ -713,7 +750,7 @@
       if (!auditDrafts[k]) auditDrafts[k] = { actual: "", itemized: false, lines: [] };
       auditDrafts[k].actual = val;
       persistAuditDrafts();
-      if (auditDrafts[k].itemized) reconcileAuditLinesDom(idx, null);
+      if (auditDrafts[k].itemized) reconcileAuditLinesDom(idx);
       updateAuditCardIndicatorsOnly(idx);
     },
     toggleItemize(idx) {
@@ -729,18 +766,15 @@
       persistAuditDrafts();
       if ($("audit-toggle-item-" + idx)) $("audit-toggle-item-" + idx).textContent = draft.itemized ? "إخفاء التفصيل" : "تفصيل الفرق على بنود (نقل، أكل، مشتريات...)";
       renderAuditLinesList(idx);
-      if (draft.itemized) reconcileAuditLinesDom(idx, null);
+      if (draft.itemized) reconcileAuditLinesDom(idx);
       updateAuditCardIndicatorsOnly(idx);
     },
     onLineFieldInput(idx, rowObj, field, val) {
       const it = auditRenderList[idx];
       if (!it || !rowObj) return;
       rowObj[field] = val;
-      if (field === "amount") {
-        reconcileAuditLinesDom(idx, rowObj);
-      } else {
-        persistAuditDrafts();
-      }
+      if (field === "amount") reconcileAuditLinesDom(idx);
+      else persistAuditDrafts();
       updateAuditCardIndicatorsOnly(idx);
     },
     addLine(idx) {
@@ -778,7 +812,7 @@
       if (!it || !global.MaliEngine) return;
       const k = it.account + "|" + it.currency, draft = auditDrafts[k];
       if (!draft || draft.actual === "") return;
-      const diff = Math.round((Number(draft.actual) - it.bookBalance) * 100) / 100;
+      const diff = round2Audit(Number(draft.actual) - it.bookBalance);
       const res = global.MaliEngine.applyReconciliationEntries([{ account: it.account, currency: it.currency, diff }]);
       if (res.ok) {
         delete auditDrafts[k];
@@ -792,14 +826,13 @@
       if (!it || !global.MaliEngine) return;
       const k = it.account + "|" + it.currency, draft = auditDrafts[k];
       if (!draft || draft.actual === "") return;
-      const diff = Math.round((Number(draft.actual) - it.bookBalance) * 100) / 100;
-      const absDiff = Math.abs(diff);
+      const diff = round2Audit(Number(draft.actual) - it.bookBalance), absDiff = Math.abs(diff);
 
       const validLines = (draft.lines || [])
         .filter(l => Number(l.amount) > 0)
         .map(l => ({
           desc: String(l.desc || "").trim() || (diff < 0 ? "مصروف غير مفصل (جرد سريع)" : "دخل غير مفصل (جرد سريع)"),
-          amount: Math.round(Number(l.amount) * 100) / 100,
+          amount: round2Audit(Number(l.amount)),
           targetAccount: l.targetAccount || "مصاريف"
         }));
 
@@ -808,13 +841,13 @@
         return;
       }
 
-      const linesSum = validLines.reduce((s, l) => s + l.amount, 0);
+      const linesSum = round2Audit(validLines.reduce((s, l) => s + l.amount, 0));
       if (linesSum > absDiff + 0.01) {
         if (typeof showToast === "function") showToast(`مجموع البنود (${fmt(linesSum)}) يتجاوز الفرق الفعلي (${fmt(absDiff)})`);
         return;
       }
 
-      const rem = Math.round((absDiff - linesSum) * 100) / 100;
+      const rem = round2Audit(absDiff - linesSum);
       if (rem > 0.01) {
         if (!confirm(`تبقّى مبلغ ${fmt(rem)} ${it.currency} غير موزّع. هل تريد تسجيله تلقائياً كبند «${diff < 0 ? "مصاريف عامة (جرد سريع)" : "دخل عام (جرد سريع)"}» لمطابقة الرصيد الفعلي 100%؟`)) {
           return;
@@ -908,7 +941,6 @@
     }
   }
 
-  /* ---- شارات المعاملات ولوحة الرئيسية ---- */
   function valuationBadgeHtml(t) {
     if (t.origin === "ACCRUAL" && !t.accrualConfirmed) return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-amber-100 text-amber-900 border border-amber-200">التزام مجدول بانتظار الدفع</span>';
     if (t.origin === "ACCRUAL_INCOME" && !t.accrualConfirmed) return '<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200">دخل منتظر بانتظار الاستلام</span>';
@@ -951,6 +983,15 @@
     }
 
     if ($("dash-audit-alert") && global.MaliEngine) $("dash-audit-alert").classList.toggle("hidden", !global.MaliEngine.isAuditDue());
+
+    // بطاقة الممتلكات والأصول (asset) + صافي الثروة الحقيقية
+    if ($("dash-assets-total")) $("dash-assets-total").innerHTML = `${fmt(engine.totalAssetValueDA || 0)} <span class="text-xs font-bold">دج</span>`;
+    if ($("dash-net-worth")) {
+      const nw = engine.netWorthDA || 0;
+      $("dash-net-worth").innerHTML = `${fmt(nw)} <span class="text-xs font-bold">دج</span>`;
+      $("dash-net-worth").className = `text-base sm:text-lg font-black mt-1 tabular-nums ${nw < 0 ? "text-rose-600" : "text-emerald-700"}`;
+    }
+
     if ($("dash-month-exp") && engine.monthlyExpenses) $("dash-month-exp").innerHTML = `${fmt(engine.monthlyExpenses.currentConfirmedDA)} <span class="text-xs font-bold">دج</span>`;
     if ($("dash-month-accrual") && engine.monthlyExpenses) $("dash-month-accrual").innerHTML = `${fmt(engine.monthlyExpenses.currentAccruedUnconfirmedDA)} <span class="text-xs font-bold">دج</span>`;
     if ($("dash-rec-summary") && engine.debtSummary) {
@@ -1005,8 +1046,24 @@
     if ($("subscriptions-panel-host")) global.MaliSubscriptions.renderIntoContainer("subscriptions-panel-host");
   }
 
-  /* ---- جدول المعاملات ---- */
+  function renderTxPersonFilterBanner() {
+    const banner = $("tx-person-filter-banner");
+    const q = ($("tx-search") ? $("tx-search").value : "").trim();
+    if (!banner) return;
+    if (!q || (activePersonTxFilter && q.toLowerCase() !== activePersonTxFilter.toLowerCase())) {
+      if (!q) activePersonTxFilter = "";
+    }
+    const labelPerson = activePersonTxFilter || "";
+    if (!labelPerson) {
+      banner.classList.add("hidden");
+      return;
+    }
+    banner.classList.remove("hidden");
+    if ($("tx-person-banner-name")) $("tx-person-banner-name").textContent = `معاملات: ${labelPerson}`;
+  }
+
   global.renderTransactions = function (enrichedTx) {
+    renderTxPersonFilterBanner();
     const q = ($("tx-search") ? $("tx-search").value : "").trim().toLowerCase();
     const typeFilter = $("tx-filter-type") ? $("tx-filter-type").value : "";
     const list = (enrichedTx || []).filter(t => {
@@ -1051,7 +1108,6 @@
     }
   };
 
-  /* ---- الأشخاص والديون ---- */
   function getPersonDebtSignalsFromTransactions() {
     const signals = {};
     (state.transactions || []).forEach(t => {
@@ -1087,9 +1143,58 @@
     const engine = getCurrentEngine();
     const effectivePeopleMap = peopleMap && Object.keys(peopleMap).length ? peopleMap : (engine.peopleMap || {});
     const debtSum = engine.debtSummary || { receivables: [], payables: [] };
-    const debtHost = $("debts-accounts-breakdown");
 
+    const activeRecAccs = (debtSum.receivables || []).filter(it => Math.abs(it.amount) > 0.005);
+    const activePayAccs = (debtSum.payables || []).filter(it => Math.abs(it.owedAmount) > 0.005);
+    const activeAccKeySet = new Set([...activeRecAccs, ...activePayAccs].map(it => it.account));
+
+    const zeroedAccItemsRec = (state.accounts || [])
+      .filter(a => a && getCat(a.Name) === "receivable" && !activeAccKeySet.has(a.Name))
+      .map(a => ({ account: a.Name, currency: a.DefaultCur || "DA", amount: 0 }));
+    const zeroedAccItemsPay = (state.accounts || [])
+      .filter(a => a && getCat(a.Name) === "payable" && !activeAccKeySet.has(a.Name))
+      .map(a => ({ account: a.Name, currency: a.DefaultCur || "DA", owedAmount: 0 }));
+
+    const allNames = Array.from(new Set([
+      ...Object.keys(effectivePeopleMap),
+      ...(state.peopleContacts || []).map(p => (p.Name || "").trim()).filter(Boolean)
+    ])).sort((a, b) => a.localeCompare(b, "ar"));
+
+    let zeroedPeopleCount = 0;
+    const personEvaluated = allNames.map(name => {
+      const buckets = effectivePeopleMap[name] || {};
+      let hasOpenRec = false, hasOpenPay = false;
+      Object.values(buckets).forEach(b => {
+        const net = (b.lent || 0) - ((b.borrowed || 0) + (b.trust || 0));
+        if (net > 0.005) hasOpenRec = true;
+        if (net < -0.005) hasOpenPay = true;
+      });
+      const isZeroed = !hasOpenRec && !hasOpenPay;
+      if (isZeroed) zeroedPeopleCount++;
+      return { name, buckets, hasOpenRec, hasOpenPay, isZeroed };
+    });
+
+    const totalZeroedCount = zeroedPeopleCount + zeroedAccItemsRec.length + zeroedAccItemsPay.length;
+    const zeroToggleBtn = $("debt-toggle-zero-btn");
+    if (zeroToggleBtn) {
+      zeroToggleBtn.textContent = hideZeroedDebts
+        ? `إظهار الحسابات المصفّرة (${totalZeroedCount} مخفي)`
+        : `إخفاء الحسابات المصفّرة (${totalZeroedCount} مصفّر)`;
+      zeroToggleBtn.className = hideZeroedDebts
+        ? "px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition"
+        : "px-3.5 py-2 rounded-xl text-xs font-extrabold bg-amber-100 text-amber-900 border border-amber-300 transition";
+    }
+    if ($("debt-zero-counter")) {
+      $("debt-zero-counter").textContent = hideZeroedDebts
+        ? `تم إخفاء ${totalZeroedCount} حساب/شخص رصيدهم 0.00`
+        : `يتم عرض جميع الحسابات والأشخاص (${totalZeroedCount} رصيدهم 0.00)`;
+    }
+
+    const debtHost = $("debts-accounts-breakdown");
     if (debtHost) {
+      const recDisplay = hideZeroedDebts ? activeRecAccs : [...activeRecAccs, ...zeroedAccItemsRec];
+      const payDisplay = hideZeroedDebts ? activePayAccs : [...activePayAccs, ...zeroedAccItemsPay];
+
       const renderSide = (cardId, title, items, isPayable) => `
         <div id="${cardId}" class="bg-white rounded-2xl p-4 border ${isPayable ? "border-rose-200" : "border-sky-200"} shadow-sm space-y-2.5">
           <div class="flex items-center justify-between gap-2">
@@ -1104,62 +1209,51 @@
               <button type="button" onclick="openAccountTransactionsModal('${esc(it.account).replace(/'/g, "\\'")}', '${esc(it.currency)}')" class="text-right font-bold text-slate-800 hover:text-indigo-700 text-xs">${esc(it.account)}</button>
               <div class="flex items-center gap-2"><span class="font-black text-xs tabular-nums ${isPayable ? "text-rose-700" : "text-sky-700"}">${fmt(amt)} ${esc(it.currency)}</span><button type="button" onclick="MaliUI.shareStatementWhatsApp('${esc(it.account).replace(/'/g, "\\'")}')" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold">واتساب</button></div>
             </div>`;
-          }).join("") : '<div class="text-xs text-slate-400 py-2">لا توجد أرصدة حسابات مسجلة في هذا القسم</div>'}
+          }).join("") : '<div class="text-xs text-slate-400 py-2">لا توجد أرصدة مفتوحة في هذا القسم</div>'}
         </div>`;
 
       const parts = [];
-      if (debtFilterMode === "all" || debtFilterMode === "receivable") parts.push(renderSide("debts-receivable-card", "ديون لنا / مستحقات", debtSum.receivables || [], false));
-      if (debtFilterMode === "all" || debtFilterMode === "payable") parts.push(renderSide("debts-payable-card", "ديون علينا / التزامات", debtSum.payables || [], true));
+      if (debtFilterMode === "all" || debtFilterMode === "receivable") parts.push(renderSide("debts-receivable-card", "ديون لنا / مستحقات", recDisplay, false));
+      if (debtFilterMode === "all" || debtFilterMode === "payable") parts.push(renderSide("debts-payable-card", "ديون علينا / التزامات", payDisplay, true));
       debtHost.className = debtFilterMode === "all" ? "grid grid-cols-1 md:grid-cols-2 gap-4" : "grid grid-cols-1 gap-4";
       debtHost.innerHTML = parts.join("");
     }
 
-    const txSignals = getPersonDebtSignalsFromTransactions();
-    const names = Array.from(new Set([
-      ...Object.keys(effectivePeopleMap),
-      ...Object.keys(txSignals),
-      ...(state.peopleContacts || []).map(p => (p.Name || "").trim()).filter(Boolean)
-    ])).sort((a, b) => a.localeCompare(b, "ar"));
-
-    const filteredNames = names.filter(name => {
-      if (debtFilterMode === "all") return true;
-      const buckets = effectivePeopleMap[name] || {};
-      const sig = txSignals[name] || { hasReceivableTx: false, hasPayableTx: false };
-      const hasMapRec = Object.values(buckets).some(b => (b.lent || 0) > 0.005);
-      const hasMapPay = Object.values(buckets).some(b => ((b.borrowed || 0) + (b.trust || 0)) > 0.005);
-      if (debtFilterMode === "receivable") return hasMapRec || sig.hasReceivableTx;
-      if (debtFilterMode === "payable") return hasMapPay || sig.hasPayableTx;
+    const filteredPeople = personEvaluated.filter(p => {
+      if (debtFilterMode === "receivable") return p.hasOpenRec;
+      if (debtFilterMode === "payable") return p.hasOpenPay;
+      if (hideZeroedDebts && p.isZeroed) return false;
       return true;
     });
 
     if ($("people-grid")) {
-      $("people-grid").innerHTML = filteredNames.length ? filteredNames.map(name => {
+      $("people-grid").innerHTML = filteredPeople.length ? filteredPeople.map(({ name, buckets }) => {
         const contact = (state.peopleContacts || []).find(c => (c.Name || "").trim() === name) || {};
-        const buckets = effectivePeopleMap[name] || {};
-        const sig = txSignals[name] || { extraLent: {}, extraBorrowed: {} };
-        const allCurs = Array.from(new Set([...Object.keys(buckets), ...Object.keys(sig.extraLent || {}), ...Object.keys(sig.extraBorrowed || {})]));
-        const curRows = allCurs.map(cur => {
-          const b = buckets[cur] || { lent: 0, borrowed: 0, trust: 0 };
-          const liCando = (b.lent || 0) + (sig.extraLent[cur] || 0), lahuIndi = (b.borrowed || 0) + (b.trust || 0) + (sig.extraBorrowed[cur] || 0), net = liCando - lahuIndi;
-          return `<div class="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0 tabular-nums"><span class="font-bold text-slate-600">${esc(cur)}: <span class="text-emerald-700">لنا ${fmt(liCando)}</span> | <span class="text-rose-700">علينا ${fmt(lahuIndi)}</span></span><span class="font-extrabold ${net >= 0 ? "text-emerald-600" : "text-rose-600"}">صافي: ${fmt(net)}</span></div>`;
-        }).join("") || '<div class="text-xs text-slate-400">لا توجد أرصدة ديون مسجلة</div>';
+        const curRows = Object.keys(buckets).map(cur => {
+          const b = buckets[cur], liCando = b.lent || 0, lahuIndi = (b.borrowed || 0) + (b.trust || 0), net = liCando - lahuIndi;
+          if (hideZeroedDebts && Math.abs(net) <= 0.005) return "";
+          return `<div class="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0 tabular-nums"><span class="font-bold text-slate-600">${esc(cur)}: <span class="text-emerald-700">لنا ${fmt(liCando)}</span> | <span class="text-rose-700">علينا ${fmt(lahuIndi)}</span></span><span class="font-extrabold ${net >= 0 ? "text-emerald-600" : "text-rose-600"}">صافي: ${net >= 0 ? "+" : ""}${fmt(net)}</span></div>`;
+        }).filter(Boolean).join("") || '<div class="text-xs text-slate-400">رصيد مصفّر (0.00)</div>';
 
+        const escapedName = esc(name).replace(/'/g, "\\'");
         return `
-          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col justify-between gap-3">
+          <div onclick="MaliUI.openPersonTransactions('${escapedName}')" class="bg-white hover:border-indigo-300 cursor-pointer rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col justify-between gap-3 transition">
             <div>
-              <div class="flex items-center justify-between mb-2 gap-2"><div class="font-extrabold text-slate-900">${esc(name)}</div>${contact.Phone ? `<span class="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-mono">${esc(contact.Phone)}</span>` : (contact.Email ? `<span class="text-[11px] text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">${esc(contact.Email)}</span>` : '<span class="text-[11px] text-slate-400">بدون تواصل</span>')}</div>
+              <div class="flex items-center justify-between mb-2 gap-2">
+                <div class="font-extrabold text-slate-900 flex items-center gap-1.5"><span>${esc(name)}</span><span class="text-[10px] text-indigo-600 font-bold">← المعاملات</span></div>
+                ${contact.Phone ? `<span class="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-mono">${esc(contact.Phone)}</span>` : (contact.Email ? `<span class="text-[11px] text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">${esc(contact.Email)}</span>` : '<span class="text-[11px] text-slate-400">بدون تواصل</span>')}
+              </div>
               <div class="bg-slate-50 rounded-xl p-3 space-y-1">${curRows}</div>
             </div>
-            <div class="flex gap-2">
-              <button onclick="openSettleForPerson('${esc(name).replace(/'/g, "\\'")}')" class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition">تسوية / دفعة</button>
-              <button onclick="MaliUI.shareStatementWhatsApp('${esc(name).replace(/'/g, "\\'")}')" class="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition">واتساب</button>
+            <div class="flex gap-2" onclick="event.stopPropagation()">
+              <button type="button" onclick="openSettleForPerson('${escapedName}')" class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition">تسوية / دفعة</button>
+              <button type="button" onclick="MaliUI.shareStatementWhatsApp('${escapedName}')" class="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition">واتساب</button>
             </div>
           </div>`;
       }).join("") : '<div class="md:col-span-2 xl:col-span-3 bg-white rounded-2xl p-6 border border-slate-200 text-center text-xs text-slate-400">لا يوجد أشخاص مطابقون لهذا التصنيف.</div>';
     }
   };
 
-  /* ---- جدول الحسابات ---- */
   global.renderAccounts = function (balances, remainingCostDA) {
     const tbody = $("accounts-table-rows");
     if (!tbody) return;
@@ -1189,7 +1283,6 @@
     }).join("");
   };
 
-  /* ---- تفاصيل الحساب ---- */
   const origOpenAccModal = global.openAccountTransactionsModal;
   global.openAccountTransactionsModal = function (accName, cur) {
     if (typeof origOpenAccModal === "function") origOpenAccModal(accName, cur);
@@ -1221,7 +1314,7 @@
     const defBox = $("acc-modal-deficit-hint");
     if (defBox) {
       if (cat === "liquid" && bal < -0.001) {
-        const amt = Math.round(Math.abs(bal) * 100) / 100;
+        const amt = round2Audit(Math.abs(bal));
         defBox.classList.remove("hidden");
         defBox.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs space-y-2"><div class="font-extrabold text-rose-900">يوجد عجز/دين غير مسدد بقيمة ${fmt(amt)} ${esc(cur)}</div><div class="flex flex-wrap gap-2"><button type="button" onclick="MaliUI.openFixDeficitAsDebt('${esc(accName).replace(/'/g, "\\'")}', '${esc(cur)}', ${amt})" class="px-2.5 py-1.5 bg-rose-600 text-white font-bold rounded-lg">تسجيل كـ (دين علينا)</button><button type="button" onclick="MaliUI.openFixDeficitAsOpening('${esc(accName).replace(/'/g, "\\'")}', '${esc(cur)}', ${amt})" class="px-2.5 py-1.5 bg-white text-rose-800 border border-rose-300 font-bold rounded-lg">إضافة رصيد افتتاحي</button></div></div>`;
       } else defBox.classList.add("hidden");
@@ -1236,11 +1329,10 @@
     if (typeof origOpenLiqModal === "function") origOpenLiqModal.apply(this, arguments);
   };
 
-  /* ---- الاشتراكات والدخل الدوري ---- */
   function populateSubscriptionAccountSelects() {
     const accs = (state.accounts || []).slice(), payEl = $("sub-pay-acc"), expEl = $("sub-exp-acc");
     if (payEl) {
-      const liq = accs.filter(a => ["liquid", "payable"].includes(getCat(a.Name)));
+      const liq = accs.filter(a => ["liquid", "payable", "asset"].includes(getCat(a.Name)));
       const opts = (liq.length ? liq : accs).map(a => `<option value="${esc(a.Name)}">${esc(a.Name)} (${esc(a.DefaultCur || "DA")})</option>`).join("");
       const prev = payEl.value; payEl.innerHTML = opts;
       if ([...payEl.options].some(o => o.value === prev)) payEl.value = prev;
@@ -1297,7 +1389,8 @@
     chooseDefaultCurrency, addCurrencyFromSettings, removeCurrencyAction, renderCurrenciesManager,
     openCategoriesHelpModal, closeCategoriesHelpModal,
     openEditAccountModal, closeEditAccountModal, saveEditAccount,
-    setDebtFilter, focusDebtsSection,
+    setDebtFilter, toggleZeroedDebts, focusDebtsSection,
+    openPersonTransactions, clearPersonTxFilter, addTxForFilteredPerson,
     shareStatementWhatsApp, openFixDeficitAsDebt, openFixDeficitAsOpening,
     toggleSubKindFields, toggleSubCustomDays, handleSubscriptionSubmit,
     fillAllCurrencySelects, populateSubscriptionAccountSelects, updateSubscriptionsBadgesAndBanner,

@@ -1,12 +1,7 @@
 /* ============================================================================
  * Dinari — نظام الاشتراكات والدخل الدوري الذكي (subscriptions.js)
- * يدعم نوعين مستقلين:
- *  1) مصروف / اشتراك دوري (entryKind: "expense"):
- *     - manual_confirm: تنبيه عند الموعد ولا يُخصم إلا عند «تأكيد الدفع».
- *     - auto_accrual: قيد تلقائي بوسم origin: "ACCRUAL" حتى «تأكيد الدفع الفعلي».
- *  2) دخل / راتب دوري (entryKind: "income"):
- *     - manual_confirm: تنبيه عند الموعد ولا يُضاف للسيولة حتى «تأكيد الاستلام».
- *     - auto_accrual: قيد تلقائي بوسم origin: "ACCRUAL_INCOME" حتى «تأكيد الاستلام الفعلي».
+ * - تحديث فوري للواجهة (renderIntoContainer + updateSubscriptionsBadgesAndBanner + renderAll)
+ * - مزامنة سحابية تلقائية مع cloud.js لورقة Subscriptions
  * ============================================================================ */
 (function (global) {
   "use strict";
@@ -43,6 +38,16 @@
   const fmtNum = n => (typeof global.fmt === "function" ? global.fmt(n) : Number(n || 0).toFixed(2));
   const toast = msg => { if (typeof global.showToast === "function") global.showToast(msg); };
   const escHtml = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+  function refreshSubscriptionsUI() {
+    renderIntoContainer("subscriptions-panel-host");
+    if (global.MaliUI && typeof global.MaliUI.updateSubscriptionsBadgesAndBanner === "function") {
+      global.MaliUI.updateSubscriptionsBadgesAndBanner();
+    }
+    if (typeof global.renderAll === "function") {
+      global.renderAll();
+    }
+  }
 
   function loadAccrualMeta() {
     if (accrualMetaCache && typeof accrualMetaCache === "object") return accrualMetaCache;
@@ -102,6 +107,10 @@
 
   function normalizeSubscription(sub) {
     const entryKind = sub && sub.entryKind === "income" ? "income" : "expense";
+    const activeRaw = sub ? sub.active : true;
+    const isActive = !(activeRaw === false || activeRaw === "false" || activeRaw === "FALSE");
+    const pendRaw = sub ? sub.pendingNotification : false;
+    const isPending = pendRaw === true || pendRaw === "true" || pendRaw === "TRUE";
     return {
       id: String((sub && sub.id) || ("SUB-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6))),
       entryKind,
@@ -115,8 +124,8 @@
       paymentAccount: String((sub && sub.paymentAccount) || "المحفظة الرئيسية").trim(),
       expenseAccount: String((sub && sub.expenseAccount) || (entryKind === "income" ? "دخل" : "مصاريف")).trim(),
       provider: String((sub && sub.provider) || "").trim(),
-      active: (sub && sub.active !== undefined) ? Boolean(sub.active) : true,
-      pendingNotification: Boolean(sub && sub.pendingNotification),
+      active: isActive,
+      pendingNotification: isPending,
       lastProcessedDueDate: cleanDate(sub && sub.lastProcessedDueDate),
       lastPaidDate: cleanDate(sub && sub.lastPaidDate),
       notes: String((sub && sub.notes) || "").trim(),
@@ -176,6 +185,12 @@
         origin: tx.origin || "", accrualConfirmed: Boolean(tx.accrualConfirmed)
       }
     });
+  }
+
+  function notifySubsSync() {
+    if (typeof global.postToSheet === "function") {
+      try { global.postToSheet({ action: "SYNC_SUBSCRIPTIONS" }); } catch (e) {}
+    }
   }
 
   function hasExistingCycleTx(subId, cycleDate, isIncome) {
@@ -262,7 +277,7 @@
 
     if (changedSubs) saveSubscriptions(list);
     if (changedTxs && typeof global.persistLocal === "function") global.persistLocal();
-    if ((changedSubs || changedTxs) && typeof global.renderAll === "function") global.renderAll();
+    if (changedSubs || changedTxs) refreshSubscriptionsUI();
     return { newlyAccruedCount, dueManualAlerts: getDueManualAlerts(today) };
   }
 
@@ -280,7 +295,7 @@
     sub.pendingNotification = sub.nextDueDate <= todayIso();
     saveSubscriptions(list);
     if (typeof global.persistLocal === "function") global.persistLocal();
-    if (typeof global.renderAll === "function") global.renderAll();
+    refreshSubscriptionsUI();
     syncTx("ADD_TX", tx);
     toast(sub.entryKind === "income"
       ? ("تم تأكيد استلام «" + sub.name + "» وإضافته للرصيد")
@@ -296,7 +311,8 @@
     sub.nextDueDate = advanceCycleDate(cDate, sub.cycle, sub.customDays);
     sub.pendingNotification = sub.nextDueDate <= todayIso();
     saveSubscriptions(list);
-    if (typeof global.renderAll === "function") global.renderAll();
+    refreshSubscriptionsUI();
+    notifySubsSync();
     toast("تم تخطي دورة " + cDate + " لـ «" + sub.name + "»");
     return { ok: true, subscription: sub };
   }
@@ -308,7 +324,8 @@
     sub.nextDueDate = cleanNew;
     sub.pendingNotification = sub.nextDueDate <= todayIso();
     saveSubscriptions(list);
-    if (typeof global.renderAll === "function") global.renderAll();
+    refreshSubscriptionsUI();
+    notifySubsSync();
     toast("تم تأجيل موعد «" + sub.name + "» إلى " + cleanNew);
     return { ok: true, subscription: sub };
   }
@@ -334,7 +351,7 @@
       if (sub) { sub.lastPaidDate = paidDate; saveSubscriptions(list); }
     }
     if (typeof global.persistLocal === "function") global.persistLocal();
-    if (typeof global.renderAll === "function") global.renderAll();
+    refreshSubscriptionsUI();
     syncTx("UPDATE_TX", tx);
     toast(isIncAccrual ? "تم تأكيد الاستلام الفعلي وإضافة المبلغ إلى السيولة" : "تم تأكيد الدفع الفعلي وخصمه من الحساب");
     return { ok: true, transaction: tx };
@@ -345,6 +362,8 @@
     if (!sub.name || !(sub.amount > 0)) return { ok: false, error: "الاسم والمبلغ مطلوبان" };
     list.push(sub); saveSubscriptions(list);
     processDueSubscriptions();
+    refreshSubscriptionsUI();
+    notifySubsSync();
     toast(sub.entryKind === "income" ? ("تمت إضافة دخل دوري «" + sub.name + "»") : ("تمت إضافة اشتراك «" + sub.name + "»"));
     return { ok: true, subscription: sub };
   }
@@ -355,13 +374,18 @@
     list[idx] = normalizeSubscription({ ...list[idx], ...patch, id: subId });
     saveSubscriptions(list);
     processDueSubscriptions();
-    toast("تم تحديث «" + list[idx].name + "»");
+    refreshSubscriptionsUI();
+    notifySubsSync();
+    toast(patch && patch.processingMode
+      ? ("تم تحويل «" + list[idx].name + "» إلى: " + (list[idx].processingMode === "auto_accrual" ? "تسجيل تلقائي" : "تنبيه يدوي"))
+      : ("تم تحديث «" + list[idx].name + "»"));
     return { ok: true, subscription: list[idx] };
   }
 
   function deleteSubscription(subId) {
     saveSubscriptions(loadSubscriptions().filter(s => s.id !== subId));
-    if (typeof global.renderAll === "function") global.renderAll();
+    refreshSubscriptionsUI();
+    notifySubsSync();
     toast("تم الحذف");
     return { ok: true };
   }
@@ -370,7 +394,9 @@
     const list = loadSubscriptions(), sub = list.find(s => s.id === subId);
     if (!sub) return { ok: false, error: "غير موجود" };
     sub.active = !sub.active; saveSubscriptions(list);
-    if (sub.active) processDueSubscriptions(); else if (typeof global.renderAll === "function") global.renderAll();
+    if (sub.active) processDueSubscriptions();
+    refreshSubscriptionsUI();
+    notifySubsSync();
     toast(sub.active ? "تم التفعيل" : "تم الإيقاف مؤقتاً");
     return { ok: true, subscription: sub };
   }
@@ -465,6 +491,11 @@
           ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">نشط</span>`
           : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">متوقف</span>`;
 
+        const nextMode = sub.processingMode === "manual_confirm" ? "auto_accrual" : "manual_confirm";
+        const switchBtnLabel = sub.processingMode === "manual_confirm"
+          ? "تحويل إلى تسجيل تلقائي"
+          : "تحويل إلى تنبيه يدوي";
+
         html += `<div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5">
           <div class="flex items-start justify-between gap-2">
             <div>
@@ -476,7 +507,7 @@
           <div class="flex flex-wrap gap-1.5">${kindBadge} ${modeBadge}</div>
           <div class="text-[11px] text-slate-500 bg-slate-50 rounded-xl p-2">${isInc ? `الإيداع في: <strong>${escHtml(sub.paymentAccount)}</strong>` : `الدفع من: <strong>${escHtml(sub.paymentAccount)}</strong> ← حساب: <strong>${escHtml(sub.expenseAccount)}</strong>`}</div>
           <div class="flex flex-wrap gap-2 pt-1">
-            <button type="button" onclick="MaliSubscriptions.updateSubscription('${sub.id}', { processingMode: '${sub.processingMode === "manual_confirm" ? "auto_accrual" : "manual_confirm"}' })" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold rounded-lg">تبديل المعالجة</button>
+            <button type="button" onclick="MaliSubscriptions.updateSubscription('${sub.id}', { processingMode: '${nextMode}' })" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold rounded-lg">${switchBtnLabel}</button>
             <button type="button" onclick="MaliSubscriptions.toggleSubscriptionActive('${sub.id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg">${sub.active ? "إيقاف" : "تفعيل"}</button>
             <button type="button" onclick="MaliSubscriptions.deleteSubscription('${sub.id}')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold rounded-lg mr-auto">حذف</button>
           </div>
