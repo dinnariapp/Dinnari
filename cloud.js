@@ -317,32 +317,30 @@
     ].join("\n");
   }
 
-  function referralBannerHtml() {
+    function referralBannerHtml() {
     const code = state.deviceId || "—";
     return `
-      <div class="bg-gradient-to-l from-indigo-600 via-indigo-700 to-sky-700 text-white rounded-2xl p-5 shadow-md space-y-3.5">
-        <div class="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <span class="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-extrabold mb-1.5">عرض خاص للتفعيل والمزامنة</span>
-            <h3 class="text-base sm:text-lg font-black leading-snug">☁️ احصل على المزامنة السحابية مجاناً أو فعّلها بـ 500 دج فقط!</h3>
+      <div style="background: linear-gradient(135deg, #312e81 0%, #1e3a8a 100%); color: #ffffff;" class="rounded-2xl p-5 shadow-lg space-y-4 border border-indigo-200">
+        <div class="space-y-1">
+          <span style="background:#f59e0b; color:#0f172a;" class="inline-block px-2.5 py-0.5 rounded-full text-xs font-black">🎁 عرض خاص للتفعيل والمزامنة</span>
+          <h3 class="text-base sm:text-lg font-black leading-snug text-white">☁️ احصل على المزامنة السحابية مجاناً أو فعّلها بـ 500 دج فقط!</h3>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div class="bg-white text-slate-900 rounded-xl p-3.5 shadow-sm space-y-1">
+            <div class="font-black text-indigo-700 text-sm">1) الخيار المجاني (نظام الدعوة):</div>
+            <p class="leading-relaxed text-slate-700">ادعُ صديقاً للاشتراك في Dinari وأعطه كود الدعوة الخاص بك؛ سيحصل صديقك على <strong class="text-emerald-700">تخفيض فوري 500 دج</strong> عند إرسال كودك للبائع، وتُفعّل لك <strong class="text-indigo-700">المزامنة السحابية مجاناً</strong> فور تفعيل اشتراكه!</p>
+          </div>
+          <div class="bg-white text-slate-900 rounded-xl p-3.5 shadow-sm space-y-1">
+            <div class="font-black text-emerald-700 text-sm">2) الخيار المباشر:</div>
+            <p class="leading-relaxed text-slate-700">فعّل المزامنة السحابية التلقائية على Google Drive فوراً مقابل <strong class="text-slate-900">500 دج فقط لمرة واحدة</strong> لحفظ بياناتك واسترجاعها من أي جهاز.</p>
           </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-          <div class="bg-white/10 backdrop-blur-sm rounded-xl p-3 border border-white/20 space-y-1">
-            <div class="font-extrabold text-amber-200">1) الخيار المجاني (نظام الدعوة):</div>
-            <p class="leading-relaxed text-white/95">ادعُ صديقاً للاشتراك في Dinari وأعطه كود الدعوة الخاص بك؛ سيحصل صديقك على <strong>تخفيض فوري 500 دج</strong> عند إرسال كودك للبائع، وتُفعّل لك <strong>المزامنة السحابية مجاناً</strong> فور تفعيل اشتراكه!</p>
-          </div>
-          <div class="bg-white/10 backdrop-blur-sm rounded-xl p-3 border border-white/20 space-y-1">
-            <div class="font-extrabold text-emerald-200">2) الخيار المباشر:</div>
-            <p class="leading-relaxed text-white/95">فعّل المزامنة السحابية التلقائية على Google Drive فوراً مقابل <strong>500 دج فقط لمرة واحدة</strong> لحفظ بياناتك واسترجاعها من أي جهاز.</p>
-          </div>
-        </div>
-        <div class="bg-slate-900/30 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border border-white/15">
-          <div class="text-xs">كود الدعوة الخاص بك: <span dir="ltr" class="font-mono font-black text-amber-200 select-all px-2 py-0.5 bg-black/25 rounded-lg">${code}</span></div>
+        <div style="background: rgba(15,23,42,0.45);" class="rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border border-indigo-200">
+          <div class="text-xs text-white">كود الدعوة الخاص بك: <span dir="ltr" style="background:#0f172a; color:#fbbf24;" class="font-mono font-black select-all px-2.5 py-1 rounded-lg inline-block mt-1 sm:mt-0">${code}</span></div>
           <div class="flex flex-wrap gap-2">
-            <button type="button" data-ref-copy="1" class="px-3 py-1.5 bg-white text-indigo-900 hover:bg-indigo-50 text-xs font-extrabold rounded-lg transition">📋 نسخ كود الدعوة</button>
-            <button type="button" data-ref-wa="1" class="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold rounded-lg transition">📤 مشاركة الدعوة عبر واتساب</button>
-            <a href="${CFG.CONTACT}" target="_blank" rel="noopener" class="px-3 py-1.5 bg-sky-500 hover:bg-sky-600 text-white text-xs font-extrabold rounded-lg transition text-center">💬 مراسلة البائع للتفعيل</a>
+            <button type="button" data-ref-copy="1" style="background:#fbbf24; color:#0f172a;" class="px-3 py-2 text-xs font-black rounded-lg">📋 نسخ كود الدعوة</button>
+            <button type="button" data-ref-wa="1" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg">📤 مشاركة عبر واتساب</button>
+            <a href="${CFG.CONTACT}" target="_blank" rel="noopener" class="px-3 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg text-center">💬 مراسلة البائع</a>
           </div>
         </div>
       </div>`;
@@ -363,7 +361,7 @@
       waBtn.onclick = () => {
         const msg = buildInviteShareText();
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msg).catch(() => {});
-        window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank", "noopener");
+        window.open("https://wa.me" + encodeURIComponent(msg), "_blank", "noopener");
       };
     }
   }
@@ -376,8 +374,10 @@
       if (!show) {
         host.innerHTML = "";
         host.classList.add("hidden");
+        host.style.display = "none";
       } else {
         host.classList.remove("hidden");
+        host.style.display = "block";
         host.innerHTML = referralBannerHtml();
         bindReferralActions(host);
       }

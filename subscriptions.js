@@ -507,6 +507,7 @@
           <div class="flex flex-wrap gap-1.5">${kindBadge} ${modeBadge}</div>
           <div class="text-[11px] text-slate-500 bg-slate-50 rounded-xl p-2">${isInc ? `الإيداع في: <strong>${escHtml(sub.paymentAccount)}</strong>` : `الدفع من: <strong>${escHtml(sub.paymentAccount)}</strong> ← حساب: <strong>${escHtml(sub.expenseAccount)}</strong>`}</div>
           <div class="flex flex-wrap gap-2 pt-1">
+            <button type="button" onclick="MaliSubscriptions.editSubscriptionForm('${sub.id}')" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold rounded-lg">✏️ تعديل</button>
             <button type="button" onclick="MaliSubscriptions.updateSubscription('${sub.id}', { processingMode: '${nextMode}' })" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold rounded-lg">${switchBtnLabel}</button>
             <button type="button" onclick="MaliSubscriptions.toggleSubscriptionActive('${sub.id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg">${sub.active ? "إيقاف" : "تفعيل"}</button>
             <button type="button" onclick="MaliSubscriptions.deleteSubscription('${sub.id}')" class="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold rounded-lg mr-auto">حذف</button>
@@ -523,6 +524,38 @@
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
     else boot();
   }
+
+  function editSubscriptionForm(subId) {
+    const sub = loadSubscriptions().find(s => s.id === subId);
+    if (!sub) return;
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+    setVal("sub-edit-id", sub.id);
+    setVal("sub-kind", sub.entryKind || "expense");
+    if (typeof global.toggleSubKindFields === "function") global.toggleSubKindFields();
+    setVal("sub-name", sub.name);
+    setVal("sub-amount", sub.amount);
+    setVal("sub-cur", sub.currency);
+    setVal("sub-cycle", sub.cycle);
+    if (typeof global.toggleSubCustomDays === "function") global.toggleSubCustomDays();
+    setVal("sub-custom-days", sub.customDays || 30);
+    setVal("sub-due", sub.nextDueDate);
+    setVal("sub-mode", sub.processingMode);
+    setVal("sub-pay-acc", sub.paymentAccount);
+    if (sub.entryKind !== "income") setVal("sub-exp-acc", sub.expenseAccount);
+    setVal("sub-provider", sub.provider || "");
+    const form = document.getElementById("sub-form");
+    if (form) {
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.textContent = "حفظ التعديلات";
+      form.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    toast("وضع التعديل: عدّل البيانات بالأعلى ثم اضغط «حفظ التعديلات»");
+  }
+
+  global.MaliSubscriptions = {
+    CYCLE_LABELS, loadSubscriptions, saveSubscriptions, advanceCycleDate,
+    processDueSubscriptions, createSubscription, updateSubscription, deleteSubscription,
+    editSubscriptionForm,
 
   global.MaliSubscriptions = {
     CYCLE_LABELS, loadSubscriptions, saveSubscriptions, advanceCycleDate,

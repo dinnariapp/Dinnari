@@ -1379,7 +1379,8 @@
     const editId = $("sub-edit-id").value;
     const res = editId ? global.MaliSubscriptions.updateSubscription(editId, payload) : global.MaliSubscriptions.createSubscription(payload);
     if (!res.ok) { if (typeof showToast === "function") showToast(res.error || "تعذر الحفظ"); return; }
-    $("sub-form").reset(); $("sub-edit-id").value = ""; $("sub-due").value = new Date().toISOString().slice(0, 10);
+    $("sub-form").reset(); $("sub-edit-id").value = "";const sb = $("sub-form").querySelector('button[type="submit"]'); if (sb) sb.textContent = "حفظ";
+ $("sub-due").value = new Date().toISOString().slice(0, 10);
     if ($("sub-cur")) $("sub-cur").value = defaultCur();
     toggleSubKindFields(); toggleSubCustomDays(); updateSubscriptionsBadgesAndBanner();
   }
