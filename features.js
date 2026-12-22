@@ -103,27 +103,52 @@
   }
 
   // ===== إخفاء الأرصدة: عين عامة، وعين لكل حساب =====
+  const svg = d => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${d}</svg>`;
+  const OPEN = svg('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
+  const SHUT = svg('<path d="M2 9c3 4 6 6 10 6s7-2 10-6M5 13l-2 3M19 13l2 3M9 15l-1 4M15 15l1 4"/>');
+  // كلمات أبسط للمستخدم
+  const WORDS = [["تكلفة البضاعة وفروق الصرف", "ثمن السلعة وربح الصرف"], ["فروق الصرف", "ربح/خسارة الصرف"], ["فرق الصرف", "ربح/خسارة الصرف"],
+    ["السيولة المتاحة", "المال الموجود"], ["السيولة", "المال الموجود"], ["صافي الثروة الحقيقية", "ما تملكه فعلاً"], ["الممتلكات والأصول", "ممتلكاتك"],
+    ["التزامات بانتظار الدفع", "مبالغ يجب دفعها"], ["الالتزامات", "ما يجب دفعه"], ["التزامات", "ما يجب دفعه"],
+    ["الجرد السريع وتسوية الأرصدة", "مراجعة المال الموجود"], ["الجرد السريع", "مراجعة المال"], [" (FIFO)", ""], ["FIFO", "الأقدم أولاً"]];
+  const originals = new WeakMap();
+  function reword(n) {
+    let o = originals.get(n);
+    if (!o || o.shown !== n.nodeValue) o = { raw: n.nodeValue };
+    let t = o.raw;
+    WORDS.forEach(w => { t = t.split(w[0]).join(w[1]); });
+    const cur = localStorage.getItem("mali_cost_currency") || MaliEngine.getDefaultCurrency();
+    if (cur !== "DA") t = t.split("بالدينار").join("بـ " + cur).replace(/(^|[^\u0621-\u064A])دج(?![\u0621-\u064A])/g, "$1" + cur);
+    o.shown = t; originals.set(n, o);
+    if (t !== n.nodeValue) n.nodeValue = t;
+  }
+
   function initPrivacy() {
-    document.head.appendChild(el(`<style>body.hide-money .money{filter:blur(7px);user-select:none}body.hide-money .peek .money{filter:none}</style>`));
-    const eye = el(`<button type="button" style="position:fixed;left:12px;bottom:88px;z-index:40" class="${BTN}bg-slate-800 text-white">👁</button>`);
-    const apply = on => { document.body.classList.toggle("hide-money", on); eye.textContent = on ? "👁 إظهار الأرصدة" : "🙈 إخفاء"; };
-    eye.onclick = () => {
-      const on = !document.body.classList.contains("hide-money");
-      localStorage.setItem("dinari_hide_money", on ? "1" : "0");
+    document.head.appendChild(el(`<style>body.hide-money .money:not(.peek .money){font-size:0!important}
+      body.hide-money .money:not(.peek .money)::after{content:"****";font-size:1rem}</style>`));
+    const hidden = () => document.body.classList.contains("hide-money");
+    const eye = el(`<button type="button" aria-label="إخفاء أو إظهار الأرصدة" style="position:fixed;left:12px;bottom:88px;z-index:30" class="p-3 rounded-full bg-slate-800 text-white"></button>`);
+    const apply = on => {
+      document.body.classList.toggle("hide-money", on); eye.innerHTML = on ? SHUT : OPEN;
       document.querySelectorAll(".peek").forEach(p => p.classList.remove("peek"));
-      apply(on);
+      document.querySelectorAll(".one-eye").forEach(o => { o.innerHTML = SHUT; o.style.display = on ? "inline-block" : "none"; });
     };
+    eye.onclick = () => { localStorage.setItem("dinari_hide_money", hidden() ? "0" : "1"); apply(!hidden()); };
     document.body.appendChild(eye);
     apply(localStorage.getItem("dinari_hide_money") === "1");
     const mark = () => {
       const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n; (n = walk.nextNode());) {
-        if (/\d\.\d{2}(?!\d)/.test(n.nodeValue) && !/SCRIPT|STYLE|OPTION/.test(n.parentElement.tagName)) n.parentElement.classList.add("money");
+        if (/SCRIPT|STYLE|OPTION|TEXTAREA/.test(n.parentElement.tagName)) continue;
+        if (n.parentElement.closest('[id$="referral-host"]')) continue; // سعر العرض يبقى بالدينار
+        reword(n);
+        if (/\d\.\d{2}(?!\d)/.test(n.nodeValue)) n.parentElement.classList.add("money");
       }
       document.querySelectorAll('[onclick^="openAccountTransactionsModal"]:not([data-eye])').forEach(card => {
         card.dataset.eye = "1";
-        const one = el('<span role="button" title="إظهار هذا الحساب" style="cursor:pointer;padding:0 8px">👁</span>');
-        one.onclick = e => { e.stopPropagation(); card.classList.toggle("peek"); };
+        const one = el(`<span class="one-eye" role="button" style="cursor:pointer;padding:0 8px;vertical-align:middle">${SHUT}</span>`);
+        one.style.display = hidden() ? "inline-block" : "none";
+        one.onclick = e => { e.stopPropagation(); one.innerHTML = card.classList.toggle("peek") ? OPEN : SHUT; };
         (card.tagName === "TR" ? card.cells[0] : card).appendChild(one);
       });
     };
@@ -134,6 +159,34 @@
       requestAnimationFrame(() => { queued = false; mark(); });
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     mark();
+  }
+
+  // ===== النوافذ وزر الرجوع =====
+  const openModals = () => [...document.querySelectorAll(".fixed.inset-0")].filter(m => m.id !== "gate" && m.offsetParent !== undefined && getComputedStyle(m).display !== "none");
+  function closeModal(m) {
+    const x = m.querySelector('[onclick*="close" i]');
+    if (x) x.click();
+    if (m.isConnected && getComputedStyle(m).display !== "none") m.classList.add("hidden");
+  }
+  function initNavigation() {
+    let downOn = null;
+    document.addEventListener("pointerdown", e => { downOn = e.target; });
+    document.addEventListener("click", e => {
+      if (e.target === downOn && openModals().includes(e.target)) closeModal(e.target);
+    });
+    const arm = () => history.pushState({ guard: 1 }, "");
+    arm();
+    window.addEventListener("popstate", () => {
+      const m = openModals().pop();
+      const dash = $("tab-dashboard");
+      if (m) { closeModal(m); arm(); }
+      else if (dash && dash.classList.contains("hidden")) { switchTab("dashboard"); arm(); }
+      else { showToast("اضغط رجوع مرة أخرى للخروج"); setTimeout(arm, 2000); }
+    });
+    const clear = window.clearLocalData;
+    window.clearLocalData = function () {
+      if (confirm("تنبيه: سيُحذف ما على هذا الهاتف من بيانات. خذ نسخة احتياطية أولاً. هل تريد المتابعة؟")) return clear.apply(this, arguments);
+    };
   }
 
   // ===== نسخة احتياطية كاملة واسترجاعها =====
@@ -183,5 +236,5 @@
     $("cloud-host-settings").after(up);
   }
 
-  window.addEventListener("load", () => { initQuickAccount(); initPrivacy(); initSettings(); });
+  window.addEventListener("load", () => { initNavigation(); initQuickAccount(); initPrivacy(); initSettings(); });
 })();

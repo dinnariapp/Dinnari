@@ -1,4 +1,4 @@
-const CACHE = "dinari-shell-v26";
+const CACHE = "dinari-shell-v27";
 const SHELL = [
   "./",
   "./index.html",
@@ -52,22 +52,13 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  const isPage = req.mode === "navigate" || url.pathname.endsWith(".html");
-  if (isPage) {
-    e.respondWith(
-      fetch(req, { cache: "no-store" })
-        .then(r => {
-          if (r && r.ok) caches.open(CACHE).then(c => c.put(req, r.clone()));
-          return r;
-        })
-        .catch(() => caches.match(req).then(r => r || caches.match("./index.html")))
-    );
-    return;
-  }
+  // الشبكة أولاً لكل الملفات حتى لا تختلط نسخة قديمة بجديدة، والكاش عند انقطاع الإنترنت
   e.respondWith(
-    caches.match(req).then(r => r || fetch(req).then(n => {
-      if (n && n.ok) caches.open(CACHE).then(c => c.put(req, n.clone()));
-      return n;
-    }))
+    fetch(req, { cache: "no-cache" })
+      .then(r => {
+        if (r && r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+        return r;
+      })
+      .catch(() => caches.match(req).then(r => r || (req.mode === "navigate" ? caches.match("./index.html") : Response.error())))
   );
 });
