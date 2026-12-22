@@ -10,6 +10,20 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="fonts.css" />
   <link rel="stylesheet" href="tailwind.css?v=22" />
+  <script>
+    function showAppError(e) {
+      console.error(e);
+      var d = document.getElementById("app-error") || document.body.appendChild(document.createElement("div"));
+      d.id = "app-error"; d.dir = "ltr";
+      d.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:99999;background:#b91c1c;color:#fff;font-size:12px;padding:8px";
+      d.onclick = function () { d.remove(); };
+      d.textContent = "خطأ: " + (e && e.message || e) + " | " + String(e && e.stack || "").split("\n")[1];
+    }
+    window.addEventListener("error", function (e) {
+      if (e.target && e.target.src) showAppError({ message: "ملف لم يُحمّل: " + e.target.src.split("/").pop() });
+      else if (e.error) showAppError(e.error);
+    }, true);
+  </script>
   <script src="lucide.min.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
@@ -1084,15 +1098,18 @@
     }
 
     function renderAll() {
+      const ok = o => o && typeof o === "object";
+      state.accounts = (state.accounts || []).filter(a => ok(a) && a.Name);
+      ["transactions", "peopleContacts", "reminders"].forEach(k => { state[k] = (state[k] || []).filter(ok); });
       const engine = runMaliValuationEngine(state.transactions);
       lastEngineResult = engine;
       window.lastEngineResult = engine;
-      populateSelectsAndDatalist();
-      renderDashboard(engine);
-      renderTransactions(engine.enrichedTx);
-      renderPeople(engine.peopleMap);
-      renderReminders();
-      renderAccounts(engine.balances, engine.remainingCostDA);
+      try { populateSelectsAndDatalist(); } catch (e) { showAppError(e); }
+      try { renderDashboard(engine); } catch (e) { showAppError(e); }
+      try { renderTransactions(engine.enrichedTx); } catch (e) { showAppError(e); }
+      try { renderPeople(engine.peopleMap); } catch (e) { showAppError(e); }
+      try { renderReminders(); } catch (e) { showAppError(e); }
+      try { renderAccounts(engine.balances, engine.remainingCostDA); } catch (e) { showAppError(e); }
       if (window.lucide && typeof window.lucide.createIcons === "function") lucide.createIcons();
     }
 

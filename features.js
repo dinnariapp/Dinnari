@@ -81,12 +81,15 @@
   // ===== إضافة حساب من نافذة المعاملة =====
   function initQuickAccount() {
     const form = $("tx-form");
-    const box = el(`<div class="space-y-2"><button type="button" class="text-xs font-bold text-indigo-700">+ إضافة حساب جديد</button>
-      <div class="hidden space-y-2"><input maxlength="60" placeholder="اسم الحساب" class="${BOX}"><select class="${BOX}"></select>
-      <button type="button" class="${BTN}bg-indigo-600 text-white">حفظ الحساب</button></div></div>`);
-    const [open, panel] = box.children, [name, cat, save] = panel.children;
+    const open = el(`<button type="button" class="text-xs font-bold text-indigo-700">+ إضافة حساب جديد</button>`);
+    const box = el(`<div class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4" style="z-index:60">
+      <div class="bg-white rounded-2xl p-5 space-y-3" style="width:100%;max-width:360px"><div class="font-extrabold text-sm">حساب جديد</div><input maxlength="60" placeholder="اسم الحساب" class="${BOX}"><select class="${BOX}"></select>
+      <button type="button" class="${BTN}bg-indigo-600 text-white">حفظ الحساب</button>
+      <button type="button" class="${BTN}bg-slate-50">إلغاء</button></div></div>`);
+    const panel = box.firstElementChild, [, name, cat, save, cancel] = panel.children;
     MaliEngine.ACCOUNT_CATEGORIES.forEach(c => cat.add(new Option(c.label, c.id)));
-    open.onclick = () => panel.classList.toggle("hidden");
+    open.onclick = () => { box.classList.remove("hidden"); name.focus(); };
+    cancel.onclick = () => box.classList.add("hidden");
     save.onclick = () => {
       const Name = name.value.trim();
       if (!Name) return showToast("اكتب اسم الحساب");
@@ -96,10 +99,11 @@
       persistLocal(); populateSelectsAndDatalist();
       kept.forEach(([f, v]) => { if (f.type !== "file") f.value = v; });
       postToSheet({ action: "SYNC_ACCOUNTS" });
-      name.value = ""; panel.classList.add("hidden");
+      name.value = ""; box.classList.add("hidden");
       showToast("أضيف الحساب، اختره من القائمة");
     };
-    form.prepend(box);
+    form.prepend(open);
+    document.body.appendChild(box);
   }
 
   // ===== إخفاء الأرصدة: عين عامة، وعين لكل حساب =====
