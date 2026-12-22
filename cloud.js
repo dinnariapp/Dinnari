@@ -225,7 +225,7 @@ if (clash) showToast("لم تتم المزامنة: اضغط «مزامنة ال
   async function licenseCheck() {
     if (placeholder(CFG.LICENSE_URL)) return { active: true, plan: "CLOUD" };
     let url = `${CFG.LICENSE_URL}?action=checkLicense&deviceId=${encodeURIComponent(state.deviceId)}`;
-    if (token) url += "&token=" + encodeURIComponent(token);
+    if (state.licenseEmail) url += "&email=" + encodeURIComponent(state.licenseEmail);
     const r = await fetch(url);
     if (!r.ok) throw new Error("HTTP " + r.status);
     return r.json();
@@ -477,6 +477,8 @@ token = null;
       <a href="${CFG.CONTACT}" target="_blank" rel="noopener" class="block text-indigo-700 font-bold text-sm">مراسلة البائع على تيليغرام</a>
       <button id="gate-btn" class="px-6 py-2 bg-indigo-600 text-white font-bold rounded-xl text-sm">تحقق</button></div>`;
     $("gate-btn").onclick = recheck;
+g.firstElementChild.insertAdjacentHTML("beforeend", '<button id="gate-export" class="block mx-auto text-xs font-bold text-slate-600 underline">تصدير نسخة من بياناتي</button>');
+$("gate-export").onclick = () => window.exportJSON();
   }
 
   async function recheck() {

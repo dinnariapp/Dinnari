@@ -1,4 +1,4 @@
-const CACHE = "dinari-shell-v24";
+const CACHE = "dinari-shell-v26";
 const SHELL = [
   "./",
   "./index.html",
@@ -13,6 +13,7 @@ const SHELL = [
   "./subscriptions.js",
   "./cloud.js",
   "./ui.js",
+  "./features.js",
   "./reminders.js",
   "./manifest.json",
   "./icons/icon-192.png",

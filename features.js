@@ -1,0 +1,187 @@
+(function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const el = html => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; };
+  const BTN = "px-4 py-2 text-xs font-bold rounded-xl ";
+  const BOX = "w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl";
+  const appLink = () => new URL("home.html", location.href).href;
+
+  // مشاركة أو تنزيل ملف
+  async function shareFile(file, text) {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], text }); return "shared"; }
+      catch (e) { if (e.name === "AbortError") return "cancel"; }
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    return "downloaded";
+  }
+
+  // ===== PDF: نرسم على canvas حتى تظهر العربية سليمة، ثم نضع الصور في PDF =====
+  const W = 1240, H = 1754;
+  function drawPages(lines) {
+    const pages = [], link = appLink();
+    let c, x, y;
+    const newPage = () => {
+      c = document.createElement("canvas"); c.width = W; c.height = H; x = c.getContext("2d");
+      x.direction = "rtl"; x.textAlign = "right";
+      x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+      x.fillStyle = "#4f46e5"; x.fillRect(0, 0, W, 150); x.fillRect(80, H - 130, W - 160, 3);
+      x.fillStyle = "#fff"; x.font = "800 52px Cairo, Tahoma"; x.fillText("كشف حساب", W - 80, 96);
+      x.textAlign = "left"; x.fillText("Dinari", 80, 96);
+      x.textAlign = "center"; x.fillStyle = "#4f46e5"; x.font = "700 30px Cairo, Tahoma";
+      x.fillText("صُنع بواسطة Dinari", W / 2, H - 80);
+      x.direction = "ltr"; x.font = "24px Tahoma"; x.fillText(link, W / 2, H - 40);
+      x.direction = "rtl"; x.textAlign = "right"; x.fillStyle = "#0f172a"; x.font = "30px Cairo, Tahoma";
+      y = 230; pages.push(c);
+    };
+    newPage();
+    lines.forEach(line => {
+      let row = "";
+      const flush = () => { if (y > H - 180) newPage(); x.fillText(row, W - 80, y); y += 54; };
+      line.split(" ").forEach(word => {
+        if (row && x.measureText(row + " " + word).width > W - 160) { flush(); row = word; }
+        else row = row ? row + " " + word : word;
+      });
+      flush();
+    });
+    return pages;
+  }
+
+  function makePdf(pages) {
+    const parts = [], offs = []; let len = 0;
+    const put = d => { const b = typeof d === "string" ? new TextEncoder().encode(d) : d; parts.push(b); len += b.length; };
+    const obj = (n, body) => { offs[n] = len; put(`${n} 0 obj\n`); body(); put("\nendobj\n"); };
+    const link = appLink().replace(/[()\\]/g, "\\$&");
+    put("%PDF-1.4\n");
+    obj(1, () => put("<</Type/Catalog/Pages 2 0 R>>"));
+    obj(2, () => put(`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((p, i) => `${3 + i * 4} 0 R`).join(" ")}]>>`));
+    pages.forEach((c, i) => {
+      const n = 3 + i * 4, jpg = Uint8Array.from(atob(c.toDataURL("image/jpeg", 0.92).split(",")[1]), s => s.charCodeAt(0));
+      const draw = "q 595 0 0 842 0 0 cm /I Do Q";
+      obj(n, () => put(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</I ${n + 1} 0 R>>>>/Contents ${n + 2} 0 R/Annots[${n + 3} 0 R]>>`));
+      obj(n + 1, () => { put(`<</Type/XObject/Subtype/Image/Width ${W}/Height ${H}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>\nstream\n`); put(jpg); put("\nendstream"); });
+      obj(n + 2, () => put(`<</Length ${draw.length}>>\nstream\n${draw}\nendstream`));
+      obj(n + 3, () => put(`<</Type/Annot/Subtype/Link/Rect[60 5 535 60]/Border[0 0 0]/A<</S/URI/URI(${link})>>>>`));
+    });
+    const xref = len, size = offs.length;
+    put(`xref\n0 ${size}\n0000000000 65535 f \n` + offs.slice(1).map(o => String(o).padStart(10, "0") + " 00000 n \n").join(""));
+    put(`trailer\n<</Size ${size}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`);
+    return new File(parts, "dinari-statement.pdf", { type: "application/pdf" });
+  }
+
+  window.shareStatementPdf = async function (name) {
+    try { await document.fonts.load("700 30px Cairo", "كشف"); } catch (e) {}
+    const text = MaliEngine.buildCustomerStatementText(name, runMaliValuationEngine(state.transactions));
+    // لا نُظهر للزبون ملاحظة التقييم الداخلية في آخر كل حركة
+    const lines = text.split("\n").slice(1).map(l => l.startsWith("•") ? l.replace(/ \([^()]*\)$/, "") : l).filter(l => !/^-+$/.test(l));
+    shareFile(makePdf(drawPages(lines)), "كشف حساب — " + appLink());
+  };
+
+  // ===== إضافة حساب من نافذة المعاملة =====
+  function initQuickAccount() {
+    const form = $("tx-form");
+    const box = el(`<div class="space-y-2"><button type="button" class="text-xs font-bold text-indigo-700">+ إضافة حساب جديد</button>
+      <div class="hidden space-y-2"><input maxlength="60" placeholder="اسم الحساب" class="${BOX}"><select class="${BOX}"></select>
+      <button type="button" class="${BTN}bg-indigo-600 text-white">حفظ الحساب</button></div></div>`);
+    const [open, panel] = box.children, [name, cat, save] = panel.children;
+    MaliEngine.ACCOUNT_CATEGORIES.forEach(c => cat.add(new Option(c.label, c.id)));
+    open.onclick = () => panel.classList.toggle("hidden");
+    save.onclick = () => {
+      const Name = name.value.trim();
+      if (!Name) return showToast("اكتب اسم الحساب");
+      if (state.accounts.some(a => a.Name === Name)) return showToast("هذا الحساب موجود");
+      const kept = [...form.querySelectorAll("select, input")].filter(f => f.id).map(f => [f, f.value]);
+      state.accounts.push({ Name, Category: cat.value, DefaultCur: MaliEngine.getDefaultCurrency() });
+      persistLocal(); populateSelectsAndDatalist();
+      kept.forEach(([f, v]) => { if (f.type !== "file") f.value = v; });
+      postToSheet({ action: "SYNC_ACCOUNTS" });
+      name.value = ""; panel.classList.add("hidden");
+      showToast("أضيف الحساب، اختره من القائمة");
+    };
+    form.prepend(box);
+  }
+
+  // ===== إخفاء الأرصدة: عين عامة، وعين لكل حساب =====
+  function initPrivacy() {
+    document.head.appendChild(el(`<style>body.hide-money .money{filter:blur(7px);user-select:none}body.hide-money .peek .money{filter:none}</style>`));
+    const eye = el(`<button type="button" style="position:fixed;left:12px;bottom:88px;z-index:40" class="${BTN}bg-slate-800 text-white">👁</button>`);
+    const apply = on => { document.body.classList.toggle("hide-money", on); eye.textContent = on ? "👁 إظهار الأرصدة" : "🙈 إخفاء"; };
+    eye.onclick = () => {
+      const on = !document.body.classList.contains("hide-money");
+      localStorage.setItem("dinari_hide_money", on ? "1" : "0");
+      document.querySelectorAll(".peek").forEach(p => p.classList.remove("peek"));
+      apply(on);
+    };
+    document.body.appendChild(eye);
+    apply(localStorage.getItem("dinari_hide_money") === "1");
+    const mark = () => {
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n; (n = walk.nextNode());) {
+        if (/\d\.\d{2}(?!\d)/.test(n.nodeValue) && !/SCRIPT|STYLE|OPTION/.test(n.parentElement.tagName)) n.parentElement.classList.add("money");
+      }
+      document.querySelectorAll('[onclick^="openAccountTransactionsModal"]:not([data-eye])').forEach(card => {
+        card.dataset.eye = "1";
+        const one = el('<span role="button" title="إظهار هذا الحساب" style="cursor:pointer;padding:0 8px">👁</span>');
+        one.onclick = e => { e.stopPropagation(); card.classList.toggle("peek"); };
+        (card.tagName === "TR" ? card.cells[0] : card).appendChild(one);
+      });
+    };
+    let queued = false;
+    new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; mark(); });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    mark();
+  }
+
+  // ===== نسخة احتياطية كاملة واسترجاعها =====
+  const SUBS = "mali_v8_subscriptions";
+  window.exportJSON = function () {
+    const data = Object.assign({}, state, { subscriptions: JSON.parse(localStorage.getItem(SUBS) || "[]") });
+    ["deviceId", "deviceApproved", "licenseEmail", "licenseWebAppUrl", "webAppUrl"].forEach(k => delete data[k]);
+    shareFile(new File([JSON.stringify(data, null, 2)], "dinari-backup.json", { type: "application/json" }), "نسخة احتياطية");
+  };
+  async function restore(input) {
+    try {
+      const d = JSON.parse(await input.files[0].text());
+      if (!Array.isArray(d.accounts) || !Array.isArray(d.transactions)) throw new Error("bad");
+      if (!confirm(`استرجاع ${d.transactions.length} معاملة؟ ستحل محل بيانات هذا الجهاز.`)) return;
+      ["accounts", "transactions", "peopleContacts", "reminders"].forEach(k => { if (d[k]) state[k] = d[k]; });
+      if (Array.isArray(d.subscriptions)) localStorage.setItem(SUBS, JSON.stringify(d.subscriptions));
+      persistLocal();
+      await postToSheet({ action: "SYNC_ACCOUNTS" });
+      location.reload();
+    } catch (e) { alert("تعذر قراءة ملف النسخة الاحتياطية"); }
+    finally { input.value = ""; }
+  }
+
+  // ===== الإعدادات: استرجاع + صورة مع الاقتراح =====
+  function initSettings() {
+    const text = $("fb-text");
+    if (!text) return;
+    const img = el(`<label class="block text-xs font-bold text-slate-700">إرفاق صورة (اختياري) <input type="file" accept="image/*" class="${BOX}"></label>`);
+    text.after(img);
+    const file = img.querySelector("input"), oldSend = window.sendFeedback;
+    window.sendFeedback = async function (web) {
+      const pic = file.files[0];
+      if (!pic) return oldSend(web);
+      if (!text.value.trim()) return alert("اكتب اقتراحك أولاً");
+      const to = "dinnariapp@gmail.com";
+      if (navigator.canShare && navigator.canShare({ files: [pic] })) {
+        alert("اختر تطبيق البريد، ثم ألصق العنوان في خانة المرسل إليه:\n" + to);
+        if (navigator.clipboard) navigator.clipboard.writeText(to).catch(() => {});
+        await shareFile(pic, `${$("fb-type").value}\n${text.value.trim()}\nإلى: ${to}`);
+      } else {
+        oldSend(web);
+        alert("لا يمكن إرفاق الصورة تلقائياً على هذا المتصفح. أضفها إلى الرسالة يدوياً قبل الإرسال.");
+      }
+    };
+    const up = el(`<label class="block text-xs font-bold text-slate-700 bg-white rounded-2xl p-5 border border-slate-200">♻️ استرجاع نسخة احتياطية (JSON) <input type="file" accept=".json,application/json" class="${BOX}"></label>`);
+    up.querySelector("input").onchange = e => restore(e.target);
+    $("cloud-host-settings").after(up);
+  }
+
+  window.addEventListener("load", () => { initQuickAccount(); initPrivacy(); initSettings(); });
+})();
