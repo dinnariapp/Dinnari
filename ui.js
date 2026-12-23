@@ -1207,7 +1207,7 @@
             const amt = isPayable ? it.owedAmount : it.amount;
             return `<div class="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
               <button type="button" onclick="openAccountTransactionsModal('${esc(it.account).replace(/'/g, "\\'")}', '${esc(it.currency)}')" class="text-right font-bold text-slate-800 hover:text-indigo-700 text-xs">${esc(it.account)}</button>
-              <div class="flex items-center gap-2"><span class="font-black text-xs tabular-nums ${isPayable ? "text-rose-700" : "text-sky-700"}">${fmt(amt)} ${esc(it.currency)}</span><button type="button" onclick="shareStatementPdf('${esc(accName).replace(/'/g, "\\'")}')" class="px-3 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl">📄 مشاركة PDF</button>
+              <div class="flex items-center gap-2"><span class="font-black text-xs tabular-nums ${isPayable ? "text-rose-700" : "text-sky-700"}">${fmt(amt)} ${esc(it.currency)}</span><button type="button" onclick="shareStatementPdf('${esc(it.account).replace(/'/g, "\\'")}')" class="px-3 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl">📄 مشاركة PDF</button>
         <button type="button" onclick="MaliUI.shareStatementWhatsApp('${esc(it.account).replace(/'/g, "\\'")}')" class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold">واتساب</button></div>
             </div>`;
           }).join("") : '<div class="text-xs text-slate-400 py-2">لا توجد أرصدة مفتوحة في هذا القسم</div>'}

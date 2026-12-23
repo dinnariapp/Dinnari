@@ -78,32 +78,75 @@
     shareFile(makePdf(drawPages(lines)), "كشف حساب — " + appLink());
   };
 
-  // ===== إضافة حساب من نافذة المعاملة =====
+  // ===== إضافة حساب من داخل قائمة الحسابات في المعاملة =====
   function initQuickAccount() {
-    const form = $("tx-form");
-    const open = el(`<button type="button" class="text-xs font-bold text-indigo-700">+ إضافة حساب جديد</button>`);
-    const box = el(`<div class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4" style="z-index:60">
-      <div class="bg-white rounded-2xl p-5 space-y-3" style="width:100%;max-width:360px"><div class="font-extrabold text-sm">حساب جديد</div><input maxlength="60" placeholder="اسم الحساب" class="${BOX}"><select class="${BOX}"></select>
+    const NEW = "__new__", selects = [$("tx-sent-acc"), $("tx-rec-acc")];
+    const panel = el(`<div class="hidden space-y-2 bg-white border border-indigo-200 rounded-xl p-3" style="grid-column:1/-1">
+      <div class="text-xs font-extrabold">حساب جديد</div><input maxlength="60" placeholder="اسم الحساب" class="${BOX}"><select class="${BOX}"></select>
       <button type="button" class="${BTN}bg-indigo-600 text-white">حفظ الحساب</button>
-      <button type="button" class="${BTN}bg-slate-50">إلغاء</button></div></div>`);
-    const panel = box.firstElementChild, [, name, cat, save, cancel] = panel.children;
+      <button type="button" class="${BTN}bg-slate-50">إلغاء</button></div>`);
+    const [, name, cat, save, cancel] = panel.children;
     MaliEngine.ACCOUNT_CATEGORIES.forEach(c => cat.add(new Option(c.label, c.id)));
-    open.onclick = () => { box.classList.remove("hidden"); name.focus(); };
-    cancel.onclick = () => box.classList.add("hidden");
+    let target = null;
+    const addOption = () => selects.forEach(s => s.add(new Option("➕ حساب جديد…", NEW)));
+    const fill = window.populateSelectsAndDatalist;
+    window.populateSelectsAndDatalist = function () { fill(); addOption(); panel.classList.add("hidden"); };
+    addOption();
+    selects.forEach(s => s.addEventListener("change", () => {
+      if (s.value !== NEW) { if (s === target) panel.classList.add("hidden"); return; }
+      target = s; s.parentElement.after(panel); panel.classList.remove("hidden"); name.focus();
+    }));
+    cancel.onclick = () => { target.value = ""; panel.classList.add("hidden"); };
     save.onclick = () => {
       const Name = name.value.trim();
       if (!Name) return showToast("اكتب اسم الحساب");
       if (state.accounts.some(a => a.Name === Name)) return showToast("هذا الحساب موجود");
-      const kept = [...form.querySelectorAll("select, input")].filter(f => f.id).map(f => [f, f.value]);
+      const kept = selects.map(s => s.value);
       state.accounts.push({ Name, Category: cat.value, DefaultCur: MaliEngine.getDefaultCurrency() });
-      persistLocal(); populateSelectsAndDatalist();
-      kept.forEach(([f, v]) => { if (f.type !== "file") f.value = v; });
+      persistLocal(); window.populateSelectsAndDatalist();
+      selects.forEach((s, i) => { s.value = s === target ? Name : (kept[i] === NEW ? "" : kept[i]); });
+      target.dispatchEvent(new Event("change", { bubbles: true }));
       postToSheet({ action: "SYNC_ACCOUNTS" });
-      name.value = ""; box.classList.add("hidden");
-      showToast("أضيف الحساب، اختره من القائمة");
+      name.value = "";
     };
-    form.prepend(open);
+    $("tx-form").addEventListener("submit", e => {
+      if (selects.some(s => s.value === NEW)) { e.preventDefault(); e.stopImmediatePropagation(); showToast("احفظ الحساب الجديد أولاً"); }
+    }, true);
+  }
+
+  // ===== تفاصيل بطاقتي الممتلكات وصافي الثروة =====
+  function initCards() {
+    const box = el(`<div class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4" style="z-index:45">
+      <div class="bg-white rounded-2xl p-5 space-y-2" style="width:100%;max-width:360px;max-height:80vh;overflow:auto"></div></div>`);
     document.body.appendChild(box);
+    const body = box.firstElementChild;
+    const show = (title, rows) => {
+      body.replaceChildren(el(`<div class="font-extrabold text-sm">${title}</div>`));
+      rows.forEach(([label, value, act]) => {
+        const r = el(`<button type="button" class="w-full flex items-center justify-between gap-2 p-3 bg-slate-50 rounded-xl text-xs font-bold"><span></span><span></span></button>`);
+        r.children[0].textContent = label; r.children[1].textContent = value;
+        r.onclick = () => { if (act) { box.classList.add("hidden"); act(); } };
+        body.appendChild(r);
+      });
+      if (!rows.length) body.appendChild(el(`<div class="text-xs text-slate-500">لا توجد أرصدة بعد</div>`));
+      const x = el(`<button type="button" class="${BTN}bg-slate-50 w-full">إغلاق</button>`);
+      x.onclick = () => box.classList.add("hidden"); body.appendChild(x);
+      box.classList.remove("hidden");
+    };
+    const num = v => (Number(v) || 0).toFixed(2), cost = () => localStorage.getItem("mali_cost_currency") || MaliEngine.getDefaultCurrency();
+    const card = id => $(id) && $(id).closest("button");
+    if (card("dash-assets-total")) card("dash-assets-total").onclick = () => {
+      const assets = new Set(state.accounts.filter(a => a.Category === "asset").map(a => a.Name));
+      show("ممتلكاتك", Object.entries(window.lastEngineResult.balances)
+        .map(([k, v]) => [...k.split("|"), v]).filter(([n, , v]) => assets.has(n) && Math.abs(v) > 0.005)
+        .map(([n, c, v]) => [n, `${num(v)} ${c}`, () => openAccountTransactionsModal(n, c)]));
+    };
+    if (card("dash-net-worth")) card("dash-net-worth").onclick = () => {
+      const e = window.lastEngineResult, c = cost();
+      const money = e.netWorthDA - e.totalAssetValueDA - e.totalTradeCostDA;
+      show("ما تملكه فعلاً", [["المال والديون (لك ناقص عليك)", `${num(money)} ${c}`], ["الممتلكات", `${num(e.totalAssetValueDA)} ${c}`],
+        ["ثمن السلعة المتبقية", `${num(e.totalTradeCostDA)} ${c}`], ["المجموع", `${num(e.netWorthDA)} ${c}`]]);
+    };
   }
 
   // ===== إخفاء الأرصدة: عين عامة، وعين لكل حساب =====
@@ -178,13 +221,24 @@
     document.addEventListener("click", e => {
       if (e.target === downOn && openModals().includes(e.target)) closeModal(e.target);
     });
+    // نحفظ مكان المستخدم في كل صفحة حتى يعود إليه
+    const trail = [], go = window.switchTab;
+    const current = () => { const s = document.querySelector('section[id^="tab-"]:not(.hidden)'); return s ? s.id.slice(4) : "dashboard"; };
+    window.switchTab = function (tab) {
+      const from = current();
+      if (from !== tab) trail.push([from, window.scrollY]);
+      go(tab);
+      if (from !== tab) window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", e => e.stopImmediatePropagation(), true);
     const arm = () => history.pushState({ guard: 1 }, "");
     arm();
     window.addEventListener("popstate", () => {
       const m = openModals().pop();
       const dash = $("tab-dashboard");
       if (m) { closeModal(m); arm(); }
-      else if (dash && dash.classList.contains("hidden")) { switchTab("dashboard"); arm(); }
+      else if (trail.length) { const [tab, y] = trail.pop(); go(tab); requestAnimationFrame(() => window.scrollTo(0, y)); arm(); }
+      else if (dash && dash.classList.contains("hidden")) { go("dashboard"); arm(); }
       else { showToast("اضغط رجوع مرة أخرى للخروج"); setTimeout(arm, 2000); }
     });
     const clear = window.clearLocalData;
@@ -240,5 +294,5 @@
     $("cloud-host-settings").after(up);
   }
 
-  window.addEventListener("load", () => { initNavigation(); initQuickAccount(); initPrivacy(); initSettings(); });
+  window.addEventListener("load", () => { initNavigation(); initQuickAccount(); initPrivacy(); initSettings(); initCards(); });
 })();
