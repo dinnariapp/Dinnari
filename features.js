@@ -220,7 +220,11 @@
   const WORDS = [["تكلفة البضاعة وفروق الصرف", "ثمن السلعة وربح الصرف"], ["فروق الصرف", "ربح/خسارة الصرف"], ["فرق الصرف", "ربح/خسارة الصرف"],
     ["السيولة المتاحة", "المال الموجود"], ["السيولة", "المال الموجود"], ["صافي الثروة الحقيقية", "ما تملكه فعلاً"], ["الممتلكات والأصول", "ممتلكاتك"],
     ["التزامات بانتظار الدفع", "مبالغ يجب دفعها"], ["الالتزامات", "ما يجب دفعه"], ["التزامات", "ما يجب دفعه"],
-    ["الجرد السريع وتسوية الأرصدة", "مراجعة المال الموجود"], ["الجرد السريع", "مراجعة المال"], [" (FIFO)", ""], ["FIFO", "الأقدم أولاً"]];
+    ["الجرد السريع وتسوية الأرصدة", "مراجعة المال الموجود"], ["الجرد السريع", "مراجعة المال"], [" (FIFO)", ""], ["FIFO", "الأقدم أولاً"],
+    ["ما تملكه فعلاً", "صافي مالي"], ["مراجعة المال الموجود", "الجرد"], ["مراجعة المال", "الجرد"], ["الأداء والتوفير", "تقاريري"],
+    ["ديون لنا (مستحقات)", "لي"], ["ديون علينا (ما يجب دفعه)", "عليّ"], ["ديون لنا / مستحقات", "لي عند الناس"], ["ديون علينا / ما يجب دفعه", "عليّ للناس"],
+    ["إضافة / تحديث بيانات شخص (للبريد التلقائي وواتساب)", "بيانات الشخص"], ["أرصدة الحسابات (اضغط للتفاصيل)", "أرصدتي"],
+    ["ثمن السلعة وربح الصرف", "السلعة والصرف"], ["معاملة مالية جديدة", "عملية جديدة"], ["المعاملات", "العمليات"], ["معاملة", "عملية"]];
   const originals = new WeakMap();
   function reword(n) {
     let o = originals.get(n);
@@ -270,6 +274,59 @@
       requestAnimationFrame(() => { queued = false; mark(); });
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     mark();
+  }
+
+  // ===== المساعدة: علامة ! بجانب الإطارات + بحث =====
+  // [الكلمات التي تظهر في العنوان، السؤال، الجواب]
+  const HELP = [
+    ["صافي|تملكه", "ما هو صافي مالي؟", "المال الموجود + ممتلكاتك + السلعة المتبقية + ما لك عند الناس − ما عليك لهم."],
+    ["السيولة|المال الموجود", "ما هو المال الموجود؟", "ما في يدك وحساباتك الآن، لكل عملة."],
+    ["الممتلكات|ممتلكات", "ما هي ممتلكاتك؟", "أشياء تملكها ولها قيمة. اضغط البطاقة لترى قائمتها."],
+    ["تكلفة البضاعة|السلعة", "ما معنى السلعة والصرف؟", "ثمن شراء السلعة التي بقيت، وما ربحته أو خسرته من تغير سعر العملة."],
+    ["ديون|مستحقات|التزامات", "كيف أعرف ما لي وما عليّ؟", "افتح «الديون». «لي» مال عند الناس، و«عليّ» مال يجب أن تدفعه."],
+    ["شخص", "كيف أرسل كشف حساب لصديق؟", "في «الديون» ابحث عن بطاقته واضغط PDF."],
+    ["تذكير", "كيف أتذكر موعد دين؟", "أضف موعداً في جدول التذكيرات."],
+    ["اشتراك|راتب", "كيف أسجل راتباً أو اشتراكاً متكرراً؟", "افتح «الاشتراكات» وأضفه مع موعده."],
+    ["الجرد", "ما هو الجرد؟", "اكتب المبلغ الذي تجده فعلاً، فيحسب التطبيق الفرق ويسجله."],
+    ["الادخار|الصرف خلال|أداء", "أين أرى ما وفرت وما صرفت؟", "في «تقاريري»."],
+    ["أرصدة|حساب جديد|تصنيف", "كيف أضيف حساباً؟", "من «الحسابات»، أو داخل عملية جديدة اختر «➕ حساب جديد»."],
+    ["العملات", "كيف أغير العملة؟", "من «الإعدادات»، قسم إدارة العملات."],
+    ["النسخ|الجهاز", "كيف أحفظ بياناتي؟", "من «الإعدادات» خذ نسخة احتياطية JSON، ويمكنك استرجاعها لاحقاً."],
+    ["", "كيف أسجل عملية؟", "اضغط زر + أسفل الشاشة."],
+    ["", "كيف أخفي المبالغ؟", "اضغط زر العين. ولإظهار مبلغ واحد اضغط العين بجانبه."]
+  ];
+  const norm = s => s.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/[ىي]/g, "ي").replace(/[\u064B-\u0652]/g, "");
+  function initHelp() {
+    const box = el(`<div class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4" style="z-index:55">
+      <div class="bg-white rounded-2xl p-5 space-y-2" style="width:100%;max-width:380px;max-height:80vh;overflow:auto">
+      <input placeholder="اكتب سؤالك: دين، كشف، عملة..." class="${BOX}"><div class="space-y-2"></div>
+      <button type="button" class="${BTN}bg-slate-50 w-full">إغلاق</button></div></div>`);
+    document.body.appendChild(box);
+    const [input, list, close] = box.firstElementChild.children;
+    const show = items => {
+      list.replaceChildren(...items.map(h => el(`<details class="bg-slate-50 rounded-xl p-3 text-xs" ${items.length === 1 ? "open" : ""}><summary class="font-bold">${h[1]}</summary><p class="mt-2 leading-relaxed">${h[2]}</p></details>`)));
+      if (!items.length) list.innerHTML = `<div class="text-xs p-3">لم نجد جواباً. أرسل سؤالك من «أرسل اقتراحك» في الإعدادات.</div>`;
+    };
+    const open = items => { input.value = ""; show(items); box.classList.remove("hidden"); };
+    input.oninput = () => {
+      const words = norm(input.value).split(/\s+/).filter(Boolean).map(w => w.replace(/^ال/, ""));
+      show(HELP.filter(h => words.every(w => norm(h.join(" ")).includes(w))));
+    };
+    close.onclick = () => box.classList.add("hidden");
+    const mark = (host, item) => {
+      const b = el(`<span role="button" aria-label="شرح" class="bg-indigo-50 text-indigo-700 font-black text-xs rounded-full" style="display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;margin:0 6px;cursor:pointer;flex:none">!</span>`);
+      b.onclick = e => { e.preventDefault(); e.stopPropagation(); open([item]); };
+      host.appendChild(b);
+    };
+    const find = text => HELP.find(h => h[0] && new RegExp(h[0]).test(text));
+    document.querySelectorAll('section[id^="tab-"] h2, section[id^="tab-"] h3').forEach(h => { const item = find(h.textContent); if (item) mark(h, item); });
+    document.querySelectorAll('#tab-dashboard button').forEach(c => {
+      const label = c.querySelector("span, div"), item = label && !c.querySelector("h2, h3") && find(label.textContent);
+      if (item) mark(label, item);
+    });
+    const ask = el(`<button type="button" aria-label="مساعدة" style="position:fixed;left:12px;bottom:146px;z-index:30;width:44px;height:44px" class="rounded-full bg-indigo-600 text-white font-black">؟</button>`);
+    ask.onclick = () => open(HELP);
+    document.body.appendChild(ask);
   }
 
   // ===== النوافذ وزر الرجوع =====
@@ -358,5 +415,5 @@
     $("cloud-host-settings").after(up);
   }
 
-  window.addEventListener("load", () => { initNavigation(); initQuickAccount(); initPrivacy(); initSettings(); initCards(); });
+  window.addEventListener("load", () => { initHelp(); initNavigation(); initQuickAccount(); initPrivacy(); initSettings(); initCards(); });
 })();
