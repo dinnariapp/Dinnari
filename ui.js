@@ -1248,6 +1248,7 @@
             </div>
             <div class="flex gap-2" onclick="event.stopPropagation()">
               <button type="button" onclick="openSettleForPerson('${escapedName}')" class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition">تسوية / دفعة</button>
+              <button type="button" onclick="shareStatementPdf('${escapedName}')" class="py-2 px-3 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-xl">PDF</button>
               <button type="button" onclick="MaliUI.shareStatementWhatsApp('${escapedName}')" class="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition">واتساب</button>
             </div>
           </div>`;

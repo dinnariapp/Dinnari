@@ -1,4 +1,4 @@
-const CACHE = "dinari-shell-v29";
+const CACHE = "dinari-shell-v30";
 const SHELL = [
   "./",
   "./index.html",

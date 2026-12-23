@@ -19,31 +19,95 @@
 
   // ===== PDF: نرسم على canvas حتى تظهر العربية سليمة، ثم نضع الصور في PDF =====
   const W = 1240, H = 1754;
-  function drawPages(lines) {
-    const pages = [], link = appLink();
-    let c, x, y;
-    const newPage = () => {
-      c = document.createElement("canvas"); c.width = W; c.height = H; x = c.getContext("2d");
-      x.direction = "rtl"; x.textAlign = "right";
-      x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
-      x.fillStyle = "#4f46e5"; x.fillRect(0, 0, W, 150); x.fillRect(80, H - 130, W - 160, 3);
-      x.fillStyle = "#fff"; x.font = "800 52px Cairo, Tahoma"; x.fillText("كشف حساب", W - 80, 96);
-      x.textAlign = "left"; x.fillText("Dinari", 80, 96);
-      x.textAlign = "center"; x.fillStyle = "#4f46e5"; x.font = "700 30px Cairo, Tahoma";
-      x.fillText("صُنع بواسطة Dinari", W / 2, H - 80);
-      x.direction = "ltr"; x.font = "24px Tahoma"; x.fillText(link, W / 2, H - 40);
-      x.direction = "rtl"; x.textAlign = "right"; x.fillStyle = "#0f172a"; x.font = "30px Cairo, Tahoma";
-      y = 230; pages.push(c);
+  const money = v => Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // جدول لكل عملة يضم كل العمليات مع الرصيد بعد كل عملية
+  function statementData(name) {
+    const txs = state.transactions.filter(t => t.Person === name || t.SentAcc === name || t.RecAcc === name)
+      .sort((a, b) => String(a.Date || "").localeCompare(String(b.Date || "")));
+    const person = !!(runMaliValuationEngine(state.transactions).peopleMap || {})[name];
+    const tables = {}, run = {};
+    const row = (cur, t, change) => {
+      run[cur] = (run[cur] || 0) + change;
+      const bal = run[cur], side = Math.abs(bal) < 0.005 ? "" : person ? (bal > 0 ? "عليك " : "لك ") : (bal < 0 ? "- " : "");
+      (tables[cur] = tables[cur] || []).push([t.Date || "—", t.Desc || t.Type || "", change > 0.005 ? money(change) : "", change < -0.005 ? money(change) : "", side + money(bal)]);
     };
-    newPage();
-    lines.forEach(line => {
-      let row = "";
-      const flush = () => { if (y > H - 180) newPage(); x.fillText(row, W - 80, y); y += 54; };
-      line.split(" ").forEach(word => {
-        if (row && x.measureText(row + " " + word).width > W - 160) { flush(); row = word; }
-        else row = row ? row + " " + word : word;
+    const mine = person ? txs.filter(t => t.Person === name) : txs;
+    let before = {};
+    mine.forEach((t, i) => {
+      if (!person) {
+        if (t.RecAcc === name) row(t.RecCur, t, Number(t.RecAmt) || 0);
+        if (t.SentAcc === name) row(t.SentCur, t, -(Number(t.SentAmt) || 0));
+        return;
+      }
+      const buckets = runMaliValuationEngine(mine.slice(0, i + 1)).peopleMap[name] || {};
+      let changed = false;
+      Object.keys(buckets).forEach(cur => {
+        const b = buckets[cur], net = (b.lent || 0) - (b.borrowed || 0) - (b.trust || 0), diff = net - (before[cur] || 0);
+        before[cur] = net;
+        if (Math.abs(diff) > 0.005) { row(cur, t, diff); changed = true; }
       });
-      flush();
+      if (!changed) { // عملية لا تغيّر الدين: تظهر مع مبلغها في البيان
+        const cur = t.RecAmt > 0 ? t.RecCur : t.SentCur;
+        row(cur, Object.assign({}, t, { Desc: `${t.Desc || t.Type} (${money(Number(t.RecAmt > 0 ? t.RecAmt : t.SentAmt) || 0)} ${cur})` }), 0);
+      }
+    });
+    const heads = ["التاريخ", "البيان", person ? "أخذتَ" : "دخل", person ? "سلّمتَ" : "خرج", "الرصيد"];
+    return { name, tables, heads, count: mine.length };
+  }
+
+  function drawPages(data) {
+    const pages = [], link = appLink(), widths = [170, 390, 170, 170, 220], right = W - 60;
+    let x, y;
+    const text = (t, px, py, font, color, align) => { x.font = font; x.fillStyle = color || "#0f172a"; x.textAlign = align || "right"; x.fillText(t, px, py); };
+    const newPage = () => {
+      const c = document.createElement("canvas"); c.width = W; c.height = H; x = c.getContext("2d");
+      x.direction = "rtl"; x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+      x.fillStyle = "#4f46e5"; x.fillRect(0, 0, W, 130);
+      text("كشف حساب: " + data.name, right, 84, "800 44px Cairo, Tahoma", "#fff");
+      text("Dinari", 60, 84, "800 44px Cairo, Tahoma", "#fff", "left");
+      pages.push(c); y = 190;
+      text(`التاريخ: ${new Date().toISOString().slice(0, 10)}   |   عدد العمليات: ${data.count}`, right, y, "26px Cairo, Tahoma");
+      y += 40;
+    };
+    const wrap = (t, w) => {
+      const out = [""];
+      Array.from(String(t)).forEach(ch => {
+        const i = out.length - 1;
+        if (x.measureText(out[i] + ch).width > w && out[i]) {
+          const cut = out[i].lastIndexOf(" ");
+          if (cut > 0 && ch !== " ") { out.push(out[i].slice(cut + 1) + ch); out[i] = out[i].slice(0, cut); }
+          else out.push(ch);
+        } else out[i] += ch;
+      });
+      return out;
+    };
+    const drawRow = (cells, head, shade) => {
+      x.font = (head ? "700 " : "") + "24px Cairo, Tahoma";
+      const lines = cells.map((c, i) => wrap(c, widths[i] - 20)), h = Math.max(...lines.map(l => l.length)) * 36 + 18;
+      let px = right;
+      lines.forEach((l, i) => {
+        x.fillStyle = head ? "#e0e7ff" : shade ? "#f8fafc" : "#fff"; x.fillRect(px - widths[i], y, widths[i], h);
+        x.strokeStyle = "#cbd5e1"; x.strokeRect(px - widths[i], y, widths[i], h);
+        l.forEach((part, j) => text(part, px - widths[i] / 2, y + 36 + j * 36, (head ? "700 " : "") + "24px Cairo, Tahoma", "#0f172a", "center"));
+        px -= widths[i];
+      });
+      y += h;
+    };
+    const room = () => y > H - 260;
+    newPage();
+    Object.keys(data.tables).forEach(cur => {
+      const rows = data.tables[cur];
+      if (y > H - 400) newPage();
+      y += 50; text("العملة: " + cur, right, y, "800 32px Cairo, Tahoma", "#4f46e5"); y += 20;
+      drawRow(data.heads, true);
+      rows.forEach((r, i) => { if (room()) { newPage(); drawRow(data.heads, true); } drawRow(r, false, i % 2); });
+      y += 46; text(`الرصيد الحالي: ${rows[rows.length - 1][4]} ${cur}`, right, y, "800 30px Cairo, Tahoma");
+    });
+    pages.forEach((c, i) => {
+      x = c.getContext("2d");
+      text(`صُنع بواسطة Dinari — صفحة ${i + 1} من ${pages.length}`, W / 2, H - 80, "700 26px Cairo, Tahoma", "#4f46e5", "center");
+      x.direction = "ltr"; text(link, W / 2, H - 40, "22px Tahoma", "#4f46e5", "center");
     });
     return pages;
   }
@@ -72,10 +136,9 @@
 
   window.shareStatementPdf = async function (name) {
     try { await document.fonts.load("700 30px Cairo", "كشف"); } catch (e) {}
-    const text = MaliEngine.buildCustomerStatementText(name, runMaliValuationEngine(state.transactions));
-    // لا نُظهر للزبون ملاحظة التقييم الداخلية في آخر كل حركة
-    const lines = text.split("\n").slice(1).map(l => l.startsWith("•") ? l.replace(/ \([^()]*\)$/, "") : l).filter(l => !/^-+$/.test(l));
-    shareFile(makePdf(drawPages(lines)), "كشف حساب — " + appLink());
+    const data = statementData(name);
+    if (!data.count) return showToast("لا توجد عمليات لهذا الاسم");
+    shareFile(makePdf(drawPages(data)), "كشف حساب — " + appLink());
   };
 
   // ===== إضافة حساب من داخل قائمة الحسابات في المعاملة =====
@@ -191,8 +254,9 @@
         reword(n);
         if (/\d\.\d{2}(?!\d)/.test(n.nodeValue)) n.parentElement.classList.add("money");
       }
-      document.querySelectorAll('[onclick^="openAccountTransactionsModal"]:not([data-eye])').forEach(card => {
-        card.dataset.eye = "1";
+      document.querySelectorAll('[onclick^="openAccountTransactionsModal"]:not([data-eye]), [onclick^="MaliUI.openPersonTransactions"]:not([data-eye])').forEach(found => {
+        found.dataset.eye = "1";
+        const card = found.closest("#debts-accounts-breakdown") ? found.parentElement : found; // سطر الدين كاملاً مع مبلغه
         const one = el(`<span class="one-eye" role="button" style="cursor:pointer;padding:0 8px;vertical-align:middle">${SHUT}</span>`);
         one.style.display = hidden() ? "inline-block" : "none";
         one.onclick = e => { e.stopPropagation(); one.innerHTML = card.classList.toggle("peek") ? OPEN : SHUT; };
